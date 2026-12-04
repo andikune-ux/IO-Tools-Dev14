@@ -203,14 +203,14 @@ object YouTubeDownloaderService {
         val mimeType = mediaFormat?.mimeType?.ifBlank { "audio/mp4" } ?: "audio/mp4"
         val bitrate = stream.averageBitrate.takeIf { it > 0 } ?: stream.bitrate
         return YouTubeVideoFormat(
-            formatId = stream.id,
+            formatId = stream.id ?: directUrl,
             label = (mediaFormat?.name ?: extension.uppercase()) + " • Audio",
             resolution = "Audio",
             ext = extension,
             isAudioOnly = true,
             hasAudio = false,
             approximateSize = estimateSize(bitrate, durationSeconds),
-            directUrl = stream.url,
+            directUrl = directUrl,
             mimeType = mimeType
         )
     }
