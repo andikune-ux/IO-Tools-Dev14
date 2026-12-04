@@ -52,8 +52,8 @@ object TikTokPhotoDownloader {
             val pageResponse = client.newCall(Request.Builder().url(url).apply {
                 headers.forEach { (key, value) -> header(key, value) }
             }.get().build()).execute()
-            val page: String
-            val finalUrl: String
+            var page = ""
+            var finalUrl = url
             pageResponse.use { response ->
                 if (!response.isSuccessful) throw IllegalStateException("TikTok menolak halaman (HTTP ${response.code}).")
                 finalUrl = response.request.url.toString()
