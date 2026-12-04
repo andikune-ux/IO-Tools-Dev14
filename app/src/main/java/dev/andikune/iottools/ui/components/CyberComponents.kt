@@ -256,7 +256,7 @@ fun CyberActionButton(
             }
             Spacer(Modifier.width(7.dp))
         }
-        ActionButtonLabel(text = text, enabled = enabled, bold = true)
+        CyberActionButtonLabel(text = text, enabled = enabled)
     }
 }
 
