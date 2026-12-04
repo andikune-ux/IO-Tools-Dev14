@@ -55,7 +55,9 @@ data class YouTubeVideoData(
 /** Resolves YouTube media streams; IO Tools' existing manager downloads and saves them. */
 object YouTubeDownloaderService {
 
-    private val callbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Resolve the Android Main dispatcher only when a download callback is actually needed.
+    // URL parsing is also used by plain JVM unit tests, where Dispatchers.Main is not installed.
+    private val callbackScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     private val activeProcessId = AtomicReference<String?>(null)
 
     private val extractorHttpClient by lazy {
