@@ -25,3 +25,8 @@
 # with PdfBox's documented fallback (ignore the unsupported image and log a warning).
 -dontwarn com.gemalto.jp2.**
 -dontwarn com.tom_roush.pdfbox.filter.JPXFilter
+
+# Required by NewPipe Extractor when release minification is enabled.
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter { *; }
+-dontwarn org.mozilla.javascript.tools.**
