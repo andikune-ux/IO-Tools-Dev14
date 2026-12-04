@@ -309,17 +309,20 @@ object YouTubeDownloaderService {
             val muxJob = callbackScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 val outcome = runCatching {
                     withContext(Dispatchers.IO) {
+                        val freshFormat = refreshSelectedFormat(videoId, format)
+                        val freshAudioUrl = freshFormat.audioDirectUrl
+                            ?: throw IllegalStateException("Stream audio untuk kualitas ini tidak lagi tersedia. Muat ulang video dan pilih kualitas lain.")
                         val videoTemp = File(context.cacheDir, "yt-video-" + processId + ".tmp")
                         val audioTemp = File(context.cacheDir, "yt-audio-" + processId + ".tmp")
                         val muxTemp = File(context.cacheDir, "yt-mux-" + processId + ".mp4")
                         try {
-                            downloadToFile(format.directUrl, videoTemp, processId, "Video", "video/mp4") { progress, eta, message ->
+                            downloadToFile(freshFormat.directUrl, videoTemp, processId, "Video", "video/mp4") { progress, eta, message ->
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
                                 }
                             }
-                            downloadToFile(format.audioDirectUrl, audioTemp, processId, "Audio", "audio/mp4") { progress, eta, message ->
+                            downloadToFile(freshAudioUrl, audioTemp, processId, "Audio", "audio/mp4") { progress, eta, message ->
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
@@ -364,14 +367,15 @@ object YouTubeDownloaderService {
         val transferJob = callbackScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val outcome = runCatching {
                 withContext(Dispatchers.IO) {
-                    val temp = File(context.cacheDir, "yt-media-" + processId + "." + format.ext)
+                    val freshFormat = refreshSelectedFormat(videoId, format)
+                    val temp = File(context.cacheDir, "yt-media-" + processId + "." + freshFormat.ext)
                     try {
                         downloadToFile(
-                            url = format.directUrl,
+                            url = freshFormat.directUrl,
                             target = temp,
                             processId = processId,
-                            streamLabel = if (format.isAudioOnly) "Audio" else "Video",
-                            expectedMimeType = format.mimeType
+                            streamLabel = if (freshFormat.isAudioOnly) "Audio" else "Video",
+                            expectedMimeType = freshFormat.mimeType
                         ) { progress, eta, message ->
                             withContext(Dispatchers.Main.immediate) {
                                 onProgress(progress, eta)
@@ -381,10 +385,10 @@ object YouTubeDownloaderService {
                         if (activeProcessId.get() != processId) {
                             throw kotlinx.coroutines.CancellationException("Unduhan dibatalkan.")
                         }
-                        val pending = if (format.isAudioOnly) {
-                            MediaStoreSaver.beginAudioOutput(context, safeTitle + "." + format.ext, format.mimeType)
+                        val pending = if (freshFormat.isAudioOnly) {
+                            MediaStoreSaver.beginAudioOutput(context, safeTitle + "." + freshFormat.ext, freshFormat.mimeType)
                         } else {
-                            MediaStoreSaver.beginVideoOutput(context, safeTitle + "." + format.ext, format.mimeType)
+                            MediaStoreSaver.beginVideoOutput(context, safeTitle + "." + freshFormat.ext, freshFormat.mimeType)
                         } ?: throw IllegalStateException("Tidak dapat membuat file tujuan di penyimpanan. Periksa ruang kosong.")
                         try {
                             temp.inputStream().buffered().use { input -> input.copyTo(pending.output, 64 * 1024) }
@@ -407,6 +411,31 @@ object YouTubeDownloaderService {
         activeMuxJob.set(transferJob)
         transferJob.start()
         return processId
+    }
+
+    private suspend fun refreshSelectedFormat(
+        videoId: String,
+        selected: YouTubeVideoFormat
+    ): YouTubeVideoFormat {
+        val latest = fetchVideoDetails("https://www.youtube.com/watch?v=$videoId")
+            .getOrElse { error ->
+                throw IllegalStateException(
+                    "Gagal memperbarui alamat stream YouTube: ${error.message ?: "coba lagi"}"
+                )
+            }
+        return latest.formats.firstOrNull {
+            it.formatId == selected.formatId &&
+                it.isAudioOnly == selected.isAudioOnly &&
+                it.resolution == selected.resolution
+        } ?: latest.formats.firstOrNull {
+            it.isAudioOnly == selected.isAudioOnly &&
+                it.resolution == selected.resolution &&
+                it.ext == selected.ext &&
+                it.mimeType.substringBefore(';') == selected.mimeType.substringBefore(';') &&
+                (it.audioDirectUrl != null) == (selected.audioDirectUrl != null)
+        } ?: throw IllegalStateException(
+            "Kualitas ${selected.label} sudah tidak tersedia. Muat ulang video lalu pilih kualitas lain."
+        )
     }
 
     private suspend fun downloadToFile(
