@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.widget.Toast
 import dev.andikune.iottools.tools.common.MediaStoreSaver
+import dev.andikune.iottools.tools.common.AppDownloadManager
 import dev.andikune.iottools.tools.common.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

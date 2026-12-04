@@ -281,7 +281,7 @@ fun DeviceCommandCenterScreen() {
             checkForUpdates(showResult = false)
         }
     }
-poll    LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         while (true) {
             currentTime = System.currentTimeMillis()
             snapshot = readDeviceSnapshot(context)
@@ -728,3 +728,16 @@ internal fun dashboardWeatherDescription(code: Int): String = when (code) {
     96, 99 -> "Badai petir dan hujan es"
     else -> "Kondisi tidak diketahui"
 }
+
+private fun formatUpdateBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val mb = bytes / (1024.0 * 1024.0)
+    return when {
+        mb >= 1024.0 -> String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+        else -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+    }
+}
+
+private fun formatUpdateSpeed(bytesPerSecond: Long): String =
+    if (bytesPerSecond <= 0L) "Menghitung..." else "${formatUpdateBytes(bytesPerSecond)}/s"
