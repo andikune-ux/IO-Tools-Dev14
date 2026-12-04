@@ -432,6 +432,7 @@ object YouTubeDownloaderService {
         var bytesSinceUpdate = 0L
         var firstResponseContentType = ""
         var rangeRequests = 0
+        var expectedResponseBytes = -1L
 
         while (true) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -469,11 +470,14 @@ object YouTubeDownloaderService {
                         val start = match.groupValues[1].toLong()
                         val end = match.groupValues[2].toLong()
                         val total = match.groupValues[3].toLongOrNull() ?: -1L
-                        val expectedResponseBytes = end - start + 1L
+                        expectedResponseBytes = end - start + 1L
                         if (start != downloaded || end < start) {
                             throw IllegalStateException("Rentang data YouTube tidak berurutan; unduhan dihentikan agar file tidak rusak.")
                         }
-                        if (total > 0L) totalBytes = total
+                        if (total <= 0L) {
+                            throw IllegalStateException("Server tidak memberi ukuran total untuk potongan stream $streamLabel.")
+                        }
+                        totalBytes = total
                     } else {
                         if (downloaded > 0L) {
                             throw IllegalStateException("Server YouTube mengabaikan permintaan lanjutan; unduhan tidak aman untuk digabung.")
