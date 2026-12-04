@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
+import android.widget.Toast
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,8 +42,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import dev.andikune.iottools.tools.common.MediaStoreSaver
+import dev.andikune.iottools.tools.common.DownloadService
 import dev.andikune.iottools.ui.components.CyberActionButtonLabel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -280,16 +284,31 @@ fun WhatsAppStatusDownloaderScreen() {
                 val chosen = statuses.filter { it.uri.toString() in selected }
                 if (chosen.isNotEmpty()) {
                     loading = true
-                    scope.launch {
-                        var saved = 0
-                        chosen.forEach { item ->
-                            val ext = item.name.substringAfterLast('.', if (item.mime.startsWith("video/")) "mp4" else "jpg")
-                            val safeName = MediaStoreSaver.sanitizeFileName(item.name, "status.$ext")
-                            val input = runCatching { context.contentResolver.openInputStream(item.uri) }.getOrNull()
-                            if (input != null && MediaStoreSaver.saveStream(context, safeName, item.mime, input, "IO-Tools/WhatsApp Status") != null) saved++
-                        }
-                        message = "$saved dari ${chosen.size} Status disimpan ke Download/IO-Tools/WhatsApp Status."
+                    try {
+                        DownloadService.start(context, "WhatsApp: Menyimpan ${chosen.size} Status")
+                    } catch (error: Exception) {
                         loading = false
+                        Toast.makeText(context, "Layanan unduhan gagal dimulai: ${error.message}", Toast.LENGTH_LONG).show()
+                        return@Button
+                    }
+                    CoroutineScope(Dispatchers.IO).launch {
+                        var saved = 0
+                        try {
+                            chosen.forEachIndexed { index, item ->
+                                DownloadService.update(context, "WhatsApp: Menyimpan Status", "Status ${index + 1} dari ${chosen.size}", ((index * 100) / chosen.size.coerceAtLeast(1)))
+                                val ext = item.name.substringAfterLast('.', if (item.mime.startsWith("video/")) "mp4" else "jpg")
+                                val safeName = MediaStoreSaver.sanitizeFileName(item.name, "status.$ext")
+                                val input = runCatching { context.contentResolver.openInputStream(item.uri) }.getOrNull()
+                                if (input != null && MediaStoreSaver.saveStream(context, safeName, item.mime, input, "IO-Tools/WhatsApp Status") != null) saved++
+                            }
+                            withContext(Dispatchers.Main) {
+                                message = "$saved dari ${chosen.size} Status disimpan ke Download/IO-Tools/WhatsApp Status."
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                        } finally {
+                            DownloadService.finish(context)
+                            withContext(Dispatchers.Main) { loading = false }
+                        }
                     }
                 }
             },
