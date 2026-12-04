@@ -224,6 +224,43 @@ fun CyberButton(
 }
 
 /**
+ * Shared action button for screens that previously used Material buttons directly.
+ * Keeps the rounded matte surface and applies the per-word label treatment.
+ */
+@Composable
+fun CyberActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    height: Dp = 48.dp,
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFF5F5F0),
+            contentColor = Color(0xFF347FC1),
+            disabledContainerColor = Color(0xFFE4E4DF),
+            disabledContentColor = TextMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        modifier = modifier.heightIn(min = height)
+    ) {
+        if (leadingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides Color(0xFF347FC1)) {
+                leadingIcon()
+            }
+            Spacer(Modifier.width(7.dp))
+        }
+        ActionButtonLabel(text = text, enabled = enabled, bold = true)
+    }
+}
+
+/**
  * Secondary matte action button; retains its original dimensions and shape.
  */
 @Composable
