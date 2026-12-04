@@ -1,6 +1,8 @@
 package dev.andikune.iottools.tools.whatsapp
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
@@ -9,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,10 +202,7 @@ fun WhatsAppStatusDownloaderScreen() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isVideo) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = "Putar video", modifier = Modifier.size(54.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text("VIDEO", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                    VideoStatusThumbnail(item = item)
                                 } else {
                                     AsyncImage(
                                         model = item.uri,
@@ -304,5 +305,42 @@ fun WhatsAppStatusDownloaderScreen() {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun VideoStatusThumbnail(item: WaStatusFile) {
+    val context = LocalContext.current
+    var frame by remember(item.uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.uri) {
+        frame = withContext(Dispatchers.IO) {
+            runCatching {
+                MediaMetadataRetriever().use { retriever ->
+                    retriever.setDataSource(context, item.uri)
+                    retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            }.getOrNull()
+        }
+    }
+    if (frame != null) {
+        Image(
+            bitmap = frame!!.asImageBitmap(),
+            contentDescription = "Thumbnail video: ${item.name}",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+        }
+    }
+    Box(
+        Modifier.align(Alignment.Center).size(54.dp)
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f), RoundedCornerShape(50)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.PlayArrow, contentDescription = "Putar video", modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
