@@ -737,7 +737,7 @@ fun WebToApkScreen() {
                             Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CyberActionButtonLabel("BUAT IKON LAYAR UTAMA & BUKA")
+                                Text("BUAT IKON LAYAR UTAMA & BUKA", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 Text("Shortcut nyata ke WebView fullscreen, bukan APK palsu", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.92f))
                             }
                         }
@@ -753,7 +753,7 @@ fun WebToApkScreen() {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CyberActionButtonLabel("BAGIKAN / SIMPAN PROJECT ZIP")
+                                Text("BAGIKAN / SIMPAN PROJECT ZIP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 Text("Buka di Android Studio atau kirim ke PC/Termux/CI", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.92f))
                             }
                         }
@@ -769,7 +769,7 @@ fun WebToApkScreen() {
                             ) {
                                 Icon(Icons.Default.Launch, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                CyberActionButtonLabel("Buka WebView")
+                                Text("Buka WebView", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -782,7 +782,7 @@ fun WebToApkScreen() {
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, tint = PrimaryIndigoLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                CyberActionButtonLabel("Buka Browser")
+                                Text("Buka Browser", color = PrimaryIndigoLight, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
