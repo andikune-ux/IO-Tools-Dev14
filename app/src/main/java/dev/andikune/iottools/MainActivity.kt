@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -142,6 +143,11 @@ fun MainAppScreen() {
         }
     }
 
+    val developerPreferences = remember { context.getSharedPreferences("idtools_developer_preferences", Context.MODE_PRIVATE) }
+    var developerModeEnabled by remember { mutableStateOf(developerPreferences.getBoolean("dev_mode_enabled", false)) }
+    var showDeveloperSettings by rememberSaveable { mutableStateOf(false) }
+
+    val appContent: @Composable () -> Unit = {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -152,7 +158,8 @@ fun MainAppScreen() {
             ModernAppTopBar(
                 currentTab = currentTab,
                 selectedCategory = selectedCategory,
-                onBackClicked = { selectedCategory = null }
+                onBackClicked = { selectedCategory = null },
+                onDeveloperSettingsClicked = { showDeveloperSettings = true }
             )
         },
         bottomBar = {
@@ -219,13 +226,64 @@ fun MainAppScreen() {
             }
         }
     }
+    }
+
+    if (developerModeEnabled) {
+        SelectionContainer { appContent() }
+    } else {
+        appContent()
+    }
+
+    if (showDeveloperSettings) {
+        AlertDialog(
+            onDismissRequest = { showDeveloperSettings = false },
+            title = { Text("Mode Developer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Aktifkan seleksi teks di layar agar tulisan dapat disalin dengan tekan-tahan.")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Izinkan salin teks layar", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (developerModeEnabled) "Aktif • teks dapat diseleksi dan disalin"
+                                else "Nonaktif • seleksi teks standar dimatikan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = developerModeEnabled,
+                            onCheckedChange = { enabled ->
+                                developerModeEnabled = enabled
+                                developerPreferences.edit().putBoolean("dev_mode_enabled", enabled).apply()
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (enabled) "Mode Dev aktif. Teks layar dapat diseleksi dan disalin."
+                                    else "Mode Dev nonaktif.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDeveloperSettings = false }) { Text("Tutup") }
+            }
+        )
+    }
 }
 
 @Composable
 fun ModernAppTopBar(
     currentTab: MainNavigationTab,
     selectedCategory: ToolCategory?,
-    onBackClicked: () -> Unit
+    onBackClicked: () -> Unit,
+    onDeveloperSettingsClicked: () -> Unit
 ) {
     Surface(
         color = SlateCanvas,
@@ -280,9 +338,20 @@ fun ModernAppTopBar(
                 }
             }
 
-            // Status Pill
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onDeveloperSettingsClicked,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Pengaturan Mode Developer",
+                        tint = TextSecondary
+                    )
+                }
+                // Status Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(AccentEmeraldSoft)
@@ -302,6 +371,7 @@ fun ModernAppTopBar(
                     color = AccentEmerald,
                     fontWeight = FontWeight.SemiBold
                 )
+                }
             }
         }
     }
