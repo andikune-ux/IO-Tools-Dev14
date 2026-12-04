@@ -45,13 +45,11 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
+      // Do not remove or modify this signingConfig assignment. It is necessary for apps in AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
+      // Do not remove or modify this signingConfig assignment. It is necessary for apps in AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
@@ -65,7 +63,8 @@ android {
   }
   packaging {
     jniLibs {
-      useLegacyPackaging = true
+      // Native downloader/FFmpeg runtimes are intentionally not bundled in the base APK.
+      useLegacyPackaging = false
     }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
@@ -83,17 +82,9 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-
-// Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
-  // implementation(libs.androidx.camera.camera2)
-  // implementation(libs.androidx.camera.core)
-  // implementation(libs.androidx.camera.lifecycle)
-  // implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
@@ -101,7 +92,6 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
-  // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -111,24 +101,11 @@ dependencies {
   implementation(libs.zxing.core)
   implementation(libs.zxing.embedded)
   implementation(libs.pdfbox.android)
-  // implementation(libs.androidx.navigation.compose)
   implementation(libs.coil.compose)
-  // Uncomment to use Firestore:
-  // implementation(libs.firebase.firestore)
-
-  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
-  // Sign-In via Credential Manager:
-  // implementation(libs.firebase.auth)
-  // implementation(libs.androidx.credentials)
-  // implementation(libs.androidx.credentials.play.services)
-  // implementation(libs.googleid)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
-  // yt-dlp Android runtime and FFmpeg merger (GPL-3.0 integration).
-  implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-  implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
-  // implementation(libs.play.services.location)
+  // yt-dlp Android and bundled FFmpeg were removed; YouTube downloader will be redesigned separately.
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
