@@ -471,7 +471,7 @@ fun UcMediaSnifferScreen() {
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Salin Link", fontSize = 11.sp, color = TextPrimary)
+                                CyberActionButtonLabel("Salin Link")
                             }
 
                             Button(
@@ -487,7 +487,7 @@ fun UcMediaSnifferScreen() {
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Unduh", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                CyberActionButtonLabel("Unduh")
                             }
                         }
                     }
