@@ -336,7 +336,7 @@ fun YouTubeDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Tonton", fontSize = 12.sp, color = TextPrimary)
+                                CyberActionButtonLabel("Tonton")
                             }
 
                             OutlinedButton(
@@ -347,7 +347,7 @@ fun YouTubeDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Bagikan", fontSize = 12.sp, color = TextPrimary)
+                                CyberActionButtonLabel("Bagikan")
                             }
                         }
                     }
@@ -396,7 +396,7 @@ fun YouTubeDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = null, tint = AccentRose)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isCancelingDownload) "MEMBATALKAN" else "BATALKAN", color = AccentRose)
+                                CyberActionButtonLabel(if (isCancelingDownload) "MEMBATALKAN" else "BATALKAN", enabled = !isCancelingDownload)
                             }
                         }
                         if (activeDownloadProgress >= 0f) {
