@@ -44,10 +44,11 @@ object CrashLogManager {
                         append(writer)
                     }
 
-                    output = atomicFile.startWrite()
-                    output.write(report.toByteArray(Charsets.UTF_8))
-                    output.fd.sync()
-                    atomicFile.finishWrite(output)
+                    val stream = atomicFile.startWrite()
+                    output = stream
+                    stream.write(report.toByteArray(Charsets.UTF_8))
+                    stream.fd.sync()
+                    atomicFile.finishWrite(stream)
                     output = null
                 } catch (_: Throwable) {
                     output?.let { runCatching { atomicFile.failWrite(it) } }
