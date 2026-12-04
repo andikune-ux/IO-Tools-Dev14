@@ -428,6 +428,7 @@ fun DeviceCommandCenterScreen() {
                     }
                 }
             }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().border(1.dp, DashboardBorder, RoundedCornerShape(20.dp))) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
