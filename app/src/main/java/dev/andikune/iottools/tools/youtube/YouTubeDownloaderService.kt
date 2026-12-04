@@ -7,14 +7,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.widget.Toast
-import dev.andikune.iottools.tools.common.AppDownloadManager
-import dev.andikune.iottools.tools.common.DownloadStatus
 import dev.andikune.iottools.tools.common.MediaStoreSaver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -166,6 +162,7 @@ object YouTubeDownloaderService {
                 val audioUrl = compatibleAudio?.url?.takeIf { it.startsWith("https://") }
                 val audioBytes = compatibleAudio?.itagItem?.contentLength?.takeIf { it > 0L }
                 info.videoOnlyStreams
+                    .filter { it.format?.mimeType?.startsWith("video/mp4") == true }
                     .mapNotNull { stream ->
                         val url = stream.url?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
                         if (audioUrl == null) return@mapNotNull null
@@ -316,13 +313,13 @@ object YouTubeDownloaderService {
                         val audioTemp = File(context.cacheDir, "yt-audio-" + processId + ".tmp")
                         val muxTemp = File(context.cacheDir, "yt-mux-" + processId + ".mp4")
                         try {
-                            downloadToFile(format.directUrl, videoTemp, processId, "Video") { progress, eta, message ->
+                            downloadToFile(format.directUrl, videoTemp, processId, "Video", "video/mp4") { progress, eta, message ->
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
                                 }
                             }
-                            downloadToFile(format.audioDirectUrl, audioTemp, processId, "Audio") { progress, eta, message ->
+                            downloadToFile(format.audioDirectUrl, audioTemp, processId, "Audio", "audio/mp4") { progress, eta, message ->
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
@@ -364,45 +361,51 @@ object YouTubeDownloaderService {
             return processId
         }
 
-        AppDownloadManager.resetState()
-        AppDownloadManager.startDownload(
-            context = context,
-            directUrl = format.directUrl,
-            suggestedFileName = safeTitle + "." + format.ext,
-            title = videoTitle,
-            mimeType = format.mimeType,
-            customHeaders = mapOf("Referer" to "https://www.youtube.com/")
-        )
-
-        callbackScope.launch {
-            val terminal = AppDownloadManager.downloadState
-                .onEach { state ->
-                    if (activeProcessId.get() == processId) {
-                        onProgress(if (state.indeterminate) -1f else state.progressPercent.toFloat(), -1L)
-                        onProgressMessage(
-                            if (state.bytesDownloadedFormatted != "0 B") {
-                                state.statusMessage + " • " + state.bytesDownloadedFormatted
-                            } else state.statusMessage
-                        )
+        val transferJob = callbackScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    val temp = File(context.cacheDir, "yt-media-" + processId + "." + format.ext)
+                    try {
+                        downloadToFile(
+                            url = format.directUrl,
+                            target = temp,
+                            processId = processId,
+                            streamLabel = if (format.isAudioOnly) "Audio" else "Video",
+                            expectedMimeType = format.mimeType
+                        ) { progress, eta, message ->
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress(progress, eta)
+                                onProgressMessage(message)
+                            }
+                        }
+                        if (activeProcessId.get() != processId) {
+                            throw kotlinx.coroutines.CancellationException("Unduhan dibatalkan.")
+                        }
+                        val pending = if (format.isAudioOnly) {
+                            MediaStoreSaver.beginAudioOutput(context, safeTitle + "." + format.ext, format.mimeType)
+                        } else {
+                            MediaStoreSaver.beginVideoOutput(context, safeTitle + "." + format.ext, format.mimeType)
+                        } ?: throw IllegalStateException("Tidak dapat membuat file tujuan di penyimpanan. Periksa ruang kosong.")
+                        try {
+                            temp.inputStream().buffered().use { input -> input.copyTo(pending.output, 64 * 1024) }
+                            pending.commit()
+                            pending.uri
+                        } catch (error: Throwable) {
+                            pending.abort()
+                            throw error
+                        }
+                    } finally {
+                        temp.delete()
                     }
                 }
-                .first { state ->
-                    state.status == DownloadStatus.COMPLETED ||
-                        state.status == DownloadStatus.ERROR ||
-                        (state.status == DownloadStatus.IDLE && !state.isDownloading)
-                }
-
-            if (activeProcessId.compareAndSet(processId, null)) {
-                val outcome = if (terminal.status == DownloadStatus.COMPLETED && terminal.downloadedUri != null) {
-                    Result.success(terminal.downloadedUri)
-                } else {
-                    Result.failure(IllegalStateException(
-                        terminal.errorMessage ?: terminal.statusMessage.ifBlank { "Unduhan dibatalkan." }
-                    ))
-                }
-                onFinished(processId, outcome)
             }
+            activeMuxJob.set(null)
+            activeMuxCall.set(null)
+            activeProcessId.compareAndSet(processId, null)
+            onFinished(processId, outcome)
         }
+        activeMuxJob.set(transferJob)
+        transferJob.start()
         return processId
     }
 
@@ -411,72 +414,156 @@ object YouTubeDownloaderService {
         target: File,
         processId: String,
         streamLabel: String,
+        expectedMimeType: String,
         onProgress: suspend (Float, Long, String) -> Unit
     ) {
-        require(url.startsWith("https://")) { "URL stream tidak aman." }
-        val request = OkHttpRequest.Builder()
-            .url(url)
-            .header("Referer", "https://www.youtube.com/")
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
-            .header("Accept", "*/*")
-            .get()
-            .build()
-        val call = extractorHttpClient.newCall(request)
-        activeMuxCall.set(call)
-        try {
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("Unduhan stream $streamLabel gagal: HTTP " + response.code)
-                }
-                val body = response.body ?: throw IllegalStateException("Stream $streamLabel kosong.")
-                val total = body.contentLength()
-                var downloaded = 0L
-                var lastUpdate = System.currentTimeMillis()
-                var bytesSinceUpdate = 0L
-                target.outputStream().buffered().use { output ->
-                    body.byteStream().buffered().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            if (activeProcessId.get() != processId) {
-                                throw kotlinx.coroutines.CancellationException("Unduhan dibatalkan.")
-                            }
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (count == 0) continue
-                            output.write(buffer, 0, count)
-                            downloaded += count
-                            bytesSinceUpdate += count
-                            val now = System.currentTimeMillis()
-                            if (now - lastUpdate >= 400) {
-                                val elapsed = (now - lastUpdate).coerceAtLeast(1L)
-                                val speed = bytesSinceUpdate * 1000L / elapsed
-                                val eta = if (total > 0L && speed > 0L) ((total - downloaded).coerceAtLeast(0L) / speed) else -1L
-                                val percent = if (total > 0L) (downloaded * 100f / total).coerceIn(0f, 100f) else -1f
-                                val downloadedMb = downloaded / (1024 * 1024)
-                                val totalMb = total / (1024 * 1024)
-                                val message = if (total > 0L) {
-                                    "Mengunduh $streamLabel: $downloadedMb MB / $totalMb MB"
-                                } else {
-                                    "Mengunduh $streamLabel: $downloadedMb MB (ukuran total belum diketahui)"
+        val parsed = runCatching { URI(url) }.getOrNull()
+        val host = parsed?.host?.lowercase().orEmpty()
+        val trustedHost = host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+            host == "youtube.com" || host.endsWith(".youtube.com") ||
+            host == "googleusercontent.com" || host.endsWith(".googleusercontent.com")
+        require(parsed?.scheme.equals("https", ignoreCase = true) && trustedHost && parsed.userInfo == null) {
+            "URL stream YouTube tidak valid atau bukan berasal dari server media YouTube."
+        }
+
+        var downloaded = 0L
+        var totalBytes = -1L
+        var lastUpdate = System.currentTimeMillis()
+        var bytesSinceUpdate = 0L
+        var firstResponseContentType = ""
+        var rangeRequests = 0
+
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (activeProcessId.get() != processId) {
+                throw kotlinx.coroutines.CancellationException("Unduhan dibatalkan.")
+            }
+            val builder = OkHttpRequest.Builder()
+                .url(url)
+                .header("Referer", "https://www.youtube.com/")
+                .header("Origin", "https://www.youtube.com")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+                .header("Accept", "*/*")
+                .get()
+            if (downloaded > 0L) builder.header("Range", "bytes=$downloaded-")
+            val call = extractorHttpClient.newCall(builder.build())
+            activeMuxCall.set(call)
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("Server YouTube menolak unduhan $streamLabel (HTTP ${response.code}).")
+                    }
+                    val body = response.body ?: throw IllegalStateException("Server YouTube tidak mengirim data $streamLabel.")
+                    val contentType = response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+                    if (contentType == "text/html" || contentType.contains("json") || contentType.startsWith("text/")) {
+                        throw IllegalStateException("Server mengirim halaman error, bukan file $streamLabel.")
+                    }
+                    if (firstResponseContentType.isBlank()) firstResponseContentType = contentType
+
+                    val isPartial = response.code == 206
+                    val contentRange = response.header("Content-Range")
+                    if (isPartial) {
+                        val match = Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
+                            .matchEntire(contentRange.orEmpty())
+                            ?: throw IllegalStateException("Server mengirim potongan stream tanpa informasi Content-Range yang valid.")
+                        val start = match.groupValues[1].toLong()
+                        val end = match.groupValues[2].toLong()
+                        val total = match.groupValues[3].toLongOrNull() ?: -1L
+                        if (start != downloaded || end < start) {
+                            throw IllegalStateException("Rentang data YouTube tidak berurutan; unduhan dihentikan agar file tidak rusak.")
+                        }
+                        if (total > 0L) totalBytes = total
+                    } else {
+                        if (downloaded > 0L) {
+                            throw IllegalStateException("Server YouTube mengabaikan permintaan lanjutan; unduhan tidak aman untuk digabung.")
+                        }
+                        totalBytes = body.contentLength()
+                    }
+
+                    val append = downloaded > 0L
+                    target.outputStream().let { raw ->
+                        val stream = if (append) java.io.FileOutputStream(target, true) else raw
+                        stream.buffered().use { output ->
+                            body.byteStream().buffered().use { input ->
+                                val buffer = ByteArray(64 * 1024)
+                                var responseBytes = 0L
+                                while (true) {
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    if (activeProcessId.get() != processId) {
+                                        throw kotlinx.coroutines.CancellationException("Unduhan dibatalkan.")
+                                    }
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    if (count == 0) continue
+                                    output.write(buffer, 0, count)
+                                    downloaded += count
+                                    responseBytes += count
+                                    bytesSinceUpdate += count
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastUpdate >= 400) {
+                                        val elapsed = (now - lastUpdate).coerceAtLeast(1L)
+                                        val speed = bytesSinceUpdate * 1000L / elapsed
+                                        val eta = if (totalBytes > 0L && speed > 0L) ((totalBytes - downloaded).coerceAtLeast(0L) / speed) else -1L
+                                        val percent = if (totalBytes > 0L) (downloaded * 100f / totalBytes).coerceIn(0f, 100f) else -1f
+                                        val currentMb = downloaded / (1024 * 1024)
+                                        val totalMb = totalBytes / (1024 * 1024)
+                                        val message = if (totalBytes > 0L) {
+                                            "Mengunduh $streamLabel: $currentMb MB / $totalMb MB"
+                                        } else {
+                                            "Mengunduh $streamLabel: $currentMb MB diterima"
+                                        }
+                                        onProgress(percent, eta, message)
+                                        lastUpdate = now
+                                        bytesSinceUpdate = 0L
+                                    }
                                 }
-                                onProgress(percent, eta, message)
-                                lastUpdate = now
-                                bytesSinceUpdate = 0L
+                                output.flush()
+                                if (isPartial && responseBytes != (contentRange!!.substringAfter('-').substringBefore('/').toLong() - contentRange.substringAfter(' ').substringBefore('-').toLong() + 1L)) {
+                                    throw IllegalStateException("Data potongan $streamLabel tidak lengkap.")
+                                }
                             }
                         }
-                        output.flush()
                     }
+
+                    if (!isPartial || totalBytes <= 0L || downloaded >= totalBytes) break
+                    rangeRequests++
+                    if (rangeRequests > 1000) throw IllegalStateException("Terlalu banyak potongan saat mengunduh $streamLabel.")
                 }
-                if (downloaded <= 0L) throw IllegalStateException("Stream $streamLabel tidak mengirim data.")
-                if (total > 0L && downloaded != total) {
-                    throw IllegalStateException("Stream $streamLabel tidak lengkap: $downloaded dari $total byte.")
-                }
-                onProgress(50f, -1L, "Stream $streamLabel selesai: ${downloaded / (1024 * 1024)} MB.")
+            } finally {
+                activeMuxCall.compareAndSet(call, null)
             }
-        } finally {
-            activeMuxCall.compareAndSet(call, null)
         }
+
+        if (downloaded <= 0L || !target.exists() || target.length() != downloaded) {
+            throw IllegalStateException("File $streamLabel kosong atau tidak lengkap.")
+        }
+        if (totalBytes > 0L && downloaded != totalBytes) {
+            throw IllegalStateException("Unduhan $streamLabel belum lengkap: $downloaded dari $totalBytes byte.")
+        }
+        validateDownloadedStream(target, expectedMimeType, firstResponseContentType)
+        onProgress(100f, 0L, "Stream $streamLabel selesai: ${downloaded / (1024 * 1024)} MB.")
+    }
+
+    private fun validateDownloadedStream(file: File, expectedMimeType: String, actualMimeType: String) {
+        val header = ByteArray(32)
+        val count = file.inputStream().use { it.read(header) }
+        if (count < 8) throw IllegalStateException("Data unduhan terlalu kecil untuk menjadi file media.")
+        val type = expectedMimeType.substringBefore(';').lowercase()
+        fun asciiAt(offset: Int, value: String): Boolean =
+            count >= offset + value.length &&
+                value.indices.all { header[offset + it].toInt().toChar() == value[it] }
+        fun byteAt(index: Int) = header[index].toInt() and 0xff
+        val valid = when {
+            type == "video/mp4" || type == "audio/mp4" ->
+                asciiAt(4, "ftyp") || asciiAt(4, "styp")
+            type == "video/webm" || type == "audio/webm" ->
+                byteAt(0) == 0x1a && byteAt(1) == 0x45 && byteAt(2) == 0xdf && byteAt(3) == 0xa3
+            type == "audio/mpeg" ->
+                asciiAt(0, "ID3") || (byteAt(0) == 0xff && (byteAt(1) and 0xe0) == 0xe0)
+            type == "audio/aac" -> byteAt(0) == 0xff && (byteAt(1) == 0xf1 || byteAt(1) == 0xf9)
+            else -> !actualMimeType.startsWith("text/") && !actualMimeType.contains("json")
+        }
+        if (!valid) throw IllegalStateException("Data yang diterima bukan file media ${type.ifBlank { "yang valid" }}.")
     }
 
     private fun muxVideoAudio(videoFile: File, audioFile: File, outputFile: File) {
