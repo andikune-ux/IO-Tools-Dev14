@@ -2,6 +2,9 @@ package dev.andikune.iottools.tools.youtube
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.widget.Toast
 import dev.andikune.iottools.tools.common.AppDownloadManager
@@ -24,6 +27,7 @@ import org.schabi.newpipe.extractor.downloader.Response as ExtractorResponse
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.File
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -38,7 +42,8 @@ data class YouTubeVideoFormat(
     val hasAudio: Boolean,
     val approximateSize: String,
     val directUrl: String,
-    val mimeType: String
+    val mimeType: String,
+    val audioDirectUrl: String? = null
 )
 
 data class YouTubeVideoData(
@@ -151,7 +156,21 @@ object YouTubeDownloaderService {
                     }
                     .forEach { add(it) }
 
-                // Audio remains in its original container; no MP3 conversion.
+                // DASH video-only streams need a compatible audio track.
+                val compatibleAudio = info.audioStreams
+                    .filter { it.format?.mimeType?.startsWith("audio/mp4") == true }
+                    .maxByOrNull { it.averageBitrate.takeIf { rate -> rate > 0 } ?: it.bitrate }
+                val audioUrl = compatibleAudio?.url?.takeIf { it.startsWith("https://") }
+                val audioBytes = compatibleAudio?.itagItem?.contentLength?.takeIf { it > 0L }
+                info.videoOnlyStreams
+                    .mapNotNull { stream ->
+                        val url = stream.url?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+                        if (audioUrl == null) return@mapNotNull null
+                        videoOnlyFormat(stream, duration, url, audioUrl, audioBytes)
+                    }
+                    .forEach { add(it) }
+
+                // Keep original audio-only downloads available.
                 info.audioStreams
                     .mapNotNull { stream ->
                         stream.url?.takeIf { it.startsWith("https://") }
@@ -197,6 +216,32 @@ object YouTubeDownloaderService {
                 ?: estimateSize(stream.bitrate, durationSeconds),
             directUrl = directUrl,
             mimeType = mimeType
+        )
+    }
+
+    private fun videoOnlyFormat(
+        stream: VideoStream,
+        durationSeconds: Long,
+        videoUrl: String,
+        audioUrl: String,
+        audioBytes: Long?
+    ): YouTubeVideoFormat {
+        val videoBytes = stream.itagItem?.contentLength?.takeIf { it > 0L }
+        val combinedBytes = if (videoBytes != null && audioBytes != null) videoBytes + audioBytes else null
+        val estimate = combinedBytes?.let(::formatExactSize)
+            ?: estimateSize(stream.bitrate.coerceAtLeast(0) + 128_000, durationSeconds)
+        val resolution = stream.resolution.ifBlank { "Video" }
+        return YouTubeVideoFormat(
+            formatId = "mux-" + (stream.id ?: videoUrl),
+            label = "MP4 • " + resolution,
+            resolution = resolution,
+            ext = "mp4",
+            isAudioOnly = false,
+            hasAudio = true,
+            approximateSize = estimate,
+            directUrl = videoUrl,
+            mimeType = "video/mp4",
+            audioDirectUrl = audioUrl
         )
     }
 
@@ -259,6 +304,43 @@ object YouTubeDownloaderService {
         val safeTitle = MediaStoreSaver.sanitizeFileName(videoTitle, "YouTube_" + videoId)
         onStarted(processId)
 
+        if (format.audioDirectUrl != null) {
+            callbackScope.launch {
+                val outcome = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val videoTemp = File(context.cacheDir, "yt-video-" + processId + ".tmp")
+                        val audioTemp = File(context.cacheDir, "yt-audio-" + processId + ".tmp")
+                        val muxTemp = File(context.cacheDir, "yt-mux-" + processId + ".mp4")
+                        try {
+                            downloadToFile(format.directUrl, videoTemp)
+                            downloadToFile(format.audioDirectUrl, audioTemp)
+                            muxVideoAudio(videoTemp, audioTemp, muxTemp)
+                            val pending = MediaStoreSaver.beginVideoOutput(
+                                context, safeTitle + ".mp4", "video/mp4"
+                            ) ?: throw IllegalStateException("Tidak dapat membuat file MP4 di MediaStore.")
+                            try {
+                                muxTemp.inputStream().use { input ->
+                                    pending.output.use { output -> input.copyTo(output) }
+                                }
+                                pending.commit()
+                                pending.uri
+                            } catch (error: Throwable) {
+                                pending.abort()
+                                throw error
+                            }
+                        } finally {
+                            videoTemp.delete()
+                            audioTemp.delete()
+                            muxTemp.delete()
+                        }
+                    }
+                }
+                activeProcessId.compareAndSet(processId, null)
+                onFinished(processId, outcome)
+            }
+            return processId
+        }
+
         AppDownloadManager.resetState()
         AppDownloadManager.startDownload(
             context = context,
@@ -294,6 +376,70 @@ object YouTubeDownloaderService {
             }
         }
         return processId
+    }
+
+    private fun downloadToFile(url: String, target: File) {
+        require(url.startsWith("https://")) { "URL stream tidak aman." }
+        val request = OkHttpRequest.Builder()
+            .url(url)
+            .header("Referer", "https://www.youtube.com/")
+            .get()
+            .build()
+        extractorHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("Unduhan stream gagal: HTTP " + response.code)
+            val body = response.body ?: throw IllegalStateException("Stream kosong.")
+            target.outputStream().use { output ->
+                body.byteStream().use { input -> input.copyTo(output) }
+            }
+        }
+    }
+
+    private fun muxVideoAudio(videoFile: File, audioFile: File, outputFile: File) {
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+            val videoTrack = (0 until videoExtractor.trackCount).firstOrNull {
+                videoExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: throw IllegalStateException("Track video tidak ditemukan.")
+            val audioTrack = (0 until audioExtractor.trackCount).firstOrNull {
+                audioExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw IllegalStateException("Track audio tidak ditemukan.")
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outVideo = muxer.addTrack(videoExtractor.getTrackFormat(videoTrack))
+            val outAudio = muxer.addTrack(audioExtractor.getTrackFormat(audioTrack))
+            muxer.start()
+            copyTrack(videoExtractor, videoTrack, muxer, outVideo)
+            copyTrack(audioExtractor, audioTrack, muxer, outAudio)
+            muxer.stop()
+        } finally {
+            runCatching { muxer?.release() }
+            videoExtractor.release()
+            audioExtractor.release()
+        }
+    }
+
+    private fun copyTrack(extractor: MediaExtractor, trackIndex: Int, muxer: MediaMuxer, outputTrack: Int) {
+        extractor.selectTrack(trackIndex)
+        val format = extractor.getTrackFormat(trackIndex)
+        val maxInputSize = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+            format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024) else 2 * 1024 * 1024
+        val buffer = java.nio.ByteBuffer.allocate(maxInputSize)
+        val info = android.media.MediaCodec.BufferInfo()
+        while (true) {
+            buffer.clear()
+            val size = extractor.readSampleData(buffer, 0)
+            if (size < 0) break
+            info.offset = 0
+            info.size = size
+            info.presentationTimeUs = extractor.sampleTime
+            info.flags = extractor.sampleFlags
+            muxer.writeSampleData(outputTrack, buffer, info)
+            extractor.advance()
+        }
+        extractor.unselectTrack(trackIndex)
     }
 
     fun cancelDownload(processId: String) {
