@@ -30,7 +30,7 @@ object TikTokPhotoDownloader {
 
     private fun itemFrom(root: JSONObject): JSONObject? {
         val scope = root.optJSONObject("__DEFAULT_SCOPE__")
-        return scope?.optJSONObject("webapp")?.optJSONObject("video-detail")
+        val direct = scope?.optJSONObject("webapp")?.optJSONObject("video-detail")
             ?.optJSONObject("itemInfo")?.optJSONObject("itemStruct")
             ?: root.optJSONObject("itemInfo")?.optJSONObject("itemStruct")
             ?: root.optJSONObject("itemStruct")
@@ -38,6 +38,49 @@ object TikTokPhotoDownloader {
             ?: root.optJSONObject("ItemModule")?.let { module ->
                 module.keys().asSequence().mapNotNull { module.optJSONObject(it) }.firstOrNull()
             }
+        return direct ?: findPhotoItem(root)
+    }
+
+    private fun findPhotoItem(value: Any?): JSONObject? {
+        when (value) {
+            is JSONObject -> {
+                val imagePost = value.optJSONObject("imagePost")
+                if (imagePost?.optJSONArray("images")?.length().orZero() > 0) return value
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val found = findPhotoItem(value.opt(keys.next()))
+                    if (found != null) return found
+                }
+            }
+            is org.json.JSONArray -> {
+                for (index in 0 until value.length()) {
+                    val found = findPhotoItem(value.opt(index))
+                    if (found != null) return found
+                }
+            }
+        }
+        return null
+    }
+
+    private fun Int?.orZero(): Int = this ?: 0
+
+    private fun imageUrls(image: JSONObject): List<String> {
+        val result = linkedSetOf<String>()
+        val candidates = listOf(
+            image.optJSONObject("imageURL")?.optJSONArray("urlList"),
+            image.optJSONObject("image_url")?.optJSONArray("url_list"),
+            image.optJSONObject("displayImage")?.optJSONArray("urlList"),
+            image.optJSONObject("display_image")?.optJSONArray("url_list"),
+            image.optJSONArray("urlList"),
+            image.optJSONArray("url_list")
+        )
+        candidates.filterNotNull().forEach { list ->
+            for (index in 0 until list.length()) {
+                val url = list.optString(index).orEmpty()
+                if (TikTokDownloaderService.isAllowedMediaUrl(url)) result += url
+            }
+        }
+        return result.toList()
     }
 
     suspend fun resolve(rawUrl: String): Result<TikTokPhotoPost> = withContext(Dispatchers.IO) {
@@ -59,9 +102,18 @@ object TikTokPhotoDownloader {
                 finalUrl = response.request.url.toString()
                 page = response.body?.string().orEmpty()
             }
-            val htmlJson = Regex("""(?s)<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>(.*?)</script>""")
-                .find(page)?.groupValues?.getOrNull(1)
-            var item = htmlJson?.let { runCatching { itemFrom(JSONObject(it)) }.getOrNull() }
+            val scriptBodies = Regex("""(?is)<script[^>]*>(.*?)</script>""")
+                .findAll(page)
+                .map { it.groupValues.getOrNull(1).orEmpty().trim() }
+                .filter { body ->
+                    body.startsWith("{") &&
+                        (body.contains("imagePost") || body.contains("__DEFAULT_SCOPE__") ||
+                            body.contains("SIGI_STATE") || body.contains("ItemModule"))
+                }
+                .toList()
+            var item = scriptBodies.firstNotNullOfOrNull { body ->
+                runCatching { itemFrom(JSONObject(body)) }.getOrNull()
+            }
             if (item == null) {
                 val id = Regex("""/(?:photo|video)/(\d+)""").find(finalUrl)?.groupValues?.getOrNull(1)
                     ?: Regex("""/(?:photo|video)/(\d+)""").find(url)?.groupValues?.getOrNull(1)
@@ -76,16 +128,11 @@ object TikTokPhotoDownloader {
                 item = itemFrom(JSONObject(api))
             }
             val images = item?.optJSONObject("imagePost")?.optJSONArray("images")
-                ?: throw IllegalStateException("Post ini bukan carousel foto atau metadata fotonya tidak tersedia.")
-            val urls = mutableListOf<String>()
+                ?: throw IllegalStateException("TikTok tidak mengembalikan daftar foto untuk post ini.")
+            val urls = linkedSetOf<String>()
             for (i in 0 until images.length()) {
                 val image = images.optJSONObject(i) ?: continue
-                val imageUrl = image.optJSONObject("imageURL")?.optJSONArray("urlList")
-                val candidates = imageUrl ?: image.optJSONObject("image_url")?.optJSONArray("url_list")
-                for (j in 0 until (candidates?.length() ?: 0)) {
-                    val candidate = candidates?.optString(j).orEmpty()
-                    if (TikTokDownloaderService.isAllowedMediaUrl(candidate) && candidate !in urls) urls += candidate
-                }
+                urls.addAll(imageUrls(image))
             }
             if (urls.isEmpty()) throw IllegalStateException("Tidak ditemukan foto dari CDN TikTok.")
             val author = item?.optJSONObject("authorInfo") ?: item?.optJSONObject("author")
@@ -109,7 +156,7 @@ object TikTokPhotoDownloader {
                 username = author?.optString("uniqueId").orEmpty().ifBlank {
                     author?.optString("unique_id").orEmpty()
                 }.ifBlank { "creator" },
-                images = urls,
+                images = urls.toList(),
                 musicUrl = musicUrl
             )
         }
