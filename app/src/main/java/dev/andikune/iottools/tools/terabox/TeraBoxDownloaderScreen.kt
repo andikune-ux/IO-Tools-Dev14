@@ -352,7 +352,7 @@ fun TeraBoxDownloaderScreen() {
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("UNDUH FILE", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        CyberActionButtonLabel("UNDUH FILE")
                     }
                     OutlinedButton(
                         onClick = { TeraBoxDownloaderService.shareLink(context, file) },
@@ -362,7 +362,7 @@ fun TeraBoxDownloaderScreen() {
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Bagikan Link Share", fontSize = 12.sp, color = TextPrimary)
+                        CyberActionButtonLabel("Bagikan Link Share")
                     }
                 }
             }
