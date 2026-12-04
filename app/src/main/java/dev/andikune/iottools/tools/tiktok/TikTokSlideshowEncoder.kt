@@ -167,9 +167,10 @@ internal object TikTokSlideshowEncoder {
         try {
             val canvas = Canvas(frame)
             canvas.drawColor(Color.BLACK)
-            val scale = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
-            val drawWidth = (source.width * scale).toInt()
-            val drawHeight = (source.height * scale).toInt()
+            // Fit the complete photo inside the portrait canvas. Do not crop either edge.
+            val scale = minOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
+            val drawWidth = (source.width * scale).toInt().coerceAtLeast(1)
+            val drawHeight = (source.height * scale).toInt().coerceAtLeast(1)
             val left = (WIDTH - drawWidth) / 2
             val top = (HEIGHT - drawHeight) / 2
             canvas.drawBitmap(source, null, Rect(left, top, left + drawWidth, top + drawHeight), Paint(Paint.FILTER_BITMAP_FLAG))
