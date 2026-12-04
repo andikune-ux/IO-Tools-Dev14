@@ -52,6 +52,7 @@ import dev.andikune.iottools.tools.tiktok.TikTokDownloaderScreen
 import dev.andikune.iottools.tools.ucbrowser.UcMediaSnifferScreen
 import dev.andikune.iottools.tools.youtube.YouTubeDownloaderScreen
 import dev.andikune.iottools.tools.linkbypass.LinkBypassScreen
+import dev.andikune.iottools.tools.whatsapp.WhatsAppStatusDownloaderScreen
 import dev.andikune.iottools.ui.components.CyberTerminalHeader
 import dev.andikune.iottools.ui.theme.*
 
@@ -94,6 +95,7 @@ enum class MainNavigationTab(val label: String, val icon: ImageVector) {
 
 enum class ToolCategory(val label: String, val description: String, val icon: ImageVector, val color: Color) {
     TIKTOK("TikTok Downloader", "Unduh Video HD Tanpa Watermark & MP3", Icons.Default.CloudDownload, AccentRose),
+    WHATSAPP_STATUS("Status WA", "Unduh foto & video Status WhatsApp", Icons.Default.Chat, AccentEmerald),
     YOUTUBE("YouTube Downloader", "Video MP4 720p/360p & Audio MP3", Icons.Default.VideoLibrary, AccentRose),
     INSTAGRAM("Instagram Reels", "Unduh Reels & Foto Resolusi Asli", Icons.Default.CameraAlt, AccentPurple),
     TERABOX("TeraBox Direct", "Bypass Limit & Download Cloud File", Icons.Default.CloudSync, AccentAmber),
@@ -171,6 +173,7 @@ fun MainAppScreen() {
                     } else {
                         when (category) {
                             ToolCategory.TIKTOK -> TikTokDownloaderScreen()
+                            ToolCategory.WHATSAPP_STATUS -> WhatsAppStatusDownloaderScreen()
                             ToolCategory.YOUTUBE -> YouTubeDownloaderScreen()
                             ToolCategory.INSTAGRAM -> InstagramDownloaderScreen()
                             ToolCategory.TERABOX -> TeraBoxDownloaderScreen()
@@ -291,7 +294,7 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
     ) {
         CyberTerminalHeader(
             title = "All-in-One Toolkit",
-            subtitle = "13 Modul Utilitas & Media Downloader Pro",
+            subtitle = "14 Modul Utilitas & Media Downloader Pro",
             statusText = "READY",
             statusColor = AccentEmerald
         )
