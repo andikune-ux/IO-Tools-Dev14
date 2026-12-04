@@ -25,7 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -124,7 +128,42 @@ fun CyberTerminalHeader(
 }
 
 /**
- * Modern Primary Pill Button with vibrant gradient.
+ * Matte action-button palette. Each label gets its own stable word-color
+ * combination; spaces and punctuation stay attached to their words.
+ */
+private val ActionWordPalette = listOf(
+    Color(0xFFD85B9A), // matte pink
+    Color(0xFF278B60), // matte green
+    Color(0xFF347FC1), // matte blue
+    Color(0xFF8A63B5), // matte purple
+    Color(0xFFB87935)  // matte amber
+)
+
+@Composable
+private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
+    val seed = (text.hashCode() and Int.MAX_VALUE) % ActionWordPalette.size
+    val styled = buildAnnotatedString {
+        val words = Regex("\\S+").findAll(text).toList()
+        var cursor = 0
+        words.forEachIndexed { index, match ->
+            if (match.range.first > cursor) append(text.substring(cursor, match.range.first))
+            withStyle(SpanStyle(color = if (enabled) ActionWordPalette[(seed + index) % ActionWordPalette.size] else TextMuted)) {
+                append(match.value)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+    Text(
+        text = styled,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+        letterSpacing = 0.2.sp
+    )
+}
+
+/**
+ * Matte white action button with individually colored words.
  */
 @Composable
 fun CyberButton(
@@ -140,27 +179,20 @@ fun CyberButton(
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = color,
-            contentColor = textColor,
-            disabledContainerColor = SlateSurface,
+            containerColor = Color(0xFFF5F5F0),
+            contentColor = Color(0xFF347FC1),
+            disabledContainerColor = Color(0xFFE4E4DF),
             disabledContentColor = TextMuted
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp),
-        modifier = modifier
-            .height(50.dp)
-            .fillMaxWidth()
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        modifier = modifier.height(50.dp).fillMaxWidth()
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.3.sp
-        )
+        ActionButtonLabel(text = text, enabled = enabled, bold = true)
     }
 }
 
 /**
- * Modern Secondary Outlined Button.
+ * Secondary matte action button; retains its original dimensions and shape.
  */
 @Composable
 fun CyberSecondaryButton(
@@ -169,24 +201,17 @@ fun CyberSecondaryButton(
     modifier: Modifier = Modifier,
     color: Color = PrimaryIndigoLight
 ) {
-    OutlinedButton(
+    Button(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = color,
-            containerColor = SlateSurface.copy(alpha = 0.5f)
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFF5F5F0),
+            contentColor = Color(0xFF347FC1)
         ),
-        border = BorderStroke(1.dp, SlateBorder),
-        modifier = modifier
-            .height(46.dp)
-            .fillMaxWidth()
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        modifier = modifier.height(46.dp).fillMaxWidth()
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = color,
-            fontWeight = FontWeight.Medium
-        )
+        ActionButtonLabel(text = text, enabled = true, bold = false)
     }
 }
 
