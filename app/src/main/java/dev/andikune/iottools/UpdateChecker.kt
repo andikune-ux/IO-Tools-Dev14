@@ -11,7 +11,8 @@ internal data class UpdateCheckResult(
     val updateAvailable: Boolean,
     val releasePageUrl: String,
     val apkDownloadUrl: String?,
-    val releaseNotes: String
+    val releaseNotes: String,
+    val commitDetails: String
 )
 
 internal object UpdateChecker {
@@ -56,9 +57,21 @@ internal object UpdateChecker {
                     ?: error("Tautan APK tidak tepercaya.")
             } else null
 
-            val releaseNotes = release.optString("body").trim()
-            return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes)
+            val bodyText = release.optString("body").trim()
+            val releaseNotes = extractSection(bodyText, "Deskripsi Pembaruan", "Rincian Commit")
+            val commitDetails = extractSection(bodyText, "Rincian Commit", "Informasi Rilis")
+            return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
         }
+    }
+
+    private fun extractSection(body: String, heading: String, nextHeading: String): String {
+        val marker = "### $heading"
+        val start = body.indexOf(marker)
+        if (start < 0) return ""
+        val contentStart = body.indexOf('\n', start).let { if (it < 0) body.length else it + 1 }
+        val next = body.indexOf("### $nextHeading", contentStart)
+        val end = if (next < 0) body.length else next
+        return body.substring(contentStart, end).trim()
     }
 
     internal fun parseVersion(value: String): List<Int>? {
