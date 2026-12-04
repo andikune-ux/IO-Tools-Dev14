@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class TikTokPhotoPost(
@@ -17,7 +18,8 @@ data class TikTokPhotoPost(
     val title: String,
     val author: String,
     val username: String,
-    val images: List<String>
+    val images: List<String>,
+    val musicUrl: String? = null
 )
 
 object TikTokPhotoDownloader {
@@ -33,6 +35,9 @@ object TikTokPhotoDownloader {
             ?: root.optJSONObject("itemInfo")?.optJSONObject("itemStruct")
             ?: root.optJSONObject("itemStruct")
             ?: root.optJSONObject("item")
+            ?: root.optJSONObject("ItemModule")?.let { module ->
+                module.keys().asSequence().mapNotNull { module.optJSONObject(it) }.firstOrNull()
+            }
     }
 
     suspend fun resolve(rawUrl: String): Result<TikTokPhotoPost> = withContext(Dispatchers.IO) {
@@ -44,18 +49,23 @@ object TikTokPhotoDownloader {
                 "Referer" to "https://www.tiktok.com/",
                 "Accept" to "text/html,application/json"
             )
-            val page = client.newCall(Request.Builder().url(url).apply {
+            val pageResponse = client.newCall(Request.Builder().url(url).apply {
                 headers.forEach { (key, value) -> header(key, value) }
-            }.get().build()).execute().use { response ->
+            }.get().build()).execute()
+            val page: String
+            val finalUrl: String
+            pageResponse.use { response ->
                 if (!response.isSuccessful) throw IllegalStateException("TikTok menolak halaman (HTTP ${response.code}).")
-                response.body?.string().orEmpty()
+                finalUrl = response.request.url.toString()
+                page = response.body?.string().orEmpty()
             }
             val htmlJson = Regex("""(?s)<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>(.*?)</script>""")
                 .find(page)?.groupValues?.getOrNull(1)
             var item = htmlJson?.let { runCatching { itemFrom(JSONObject(it)) }.getOrNull() }
             if (item == null) {
-                val id = Regex("""/(?:photo|video)/(\d+)""").find(url)?.groupValues?.getOrNull(1)
-                    ?: throw IllegalStateException("ID post foto tidak ditemukan.")
+                val id = Regex("""/(?:photo|video)/(\d+)""").find(finalUrl)?.groupValues?.getOrNull(1)
+                    ?: Regex("""/(?:photo|video)/(\d+)""").find(url)?.groupValues?.getOrNull(1)
+                    ?: throw IllegalStateException("ID post foto tidak ditemukan setelah tautan diarahkan.")
                 val api = client.newCall(Request.Builder()
                     .url("https://www.tiktok.com/api/item/detail/?itemId=$id")
                     .apply { headers.forEach { (key, value) -> header(key, value) } }
@@ -66,25 +76,41 @@ object TikTokPhotoDownloader {
                 item = itemFrom(JSONObject(api))
             }
             val images = item?.optJSONObject("imagePost")?.optJSONArray("images")
-                ?: throw IllegalStateException("Post ini tidak berisi foto atau metadata fotonya tidak bisa dibaca.")
+                ?: throw IllegalStateException("Post ini bukan carousel foto atau metadata fotonya tidak tersedia.")
             val urls = mutableListOf<String>()
             for (i in 0 until images.length()) {
-                val list = images.optJSONObject(i)?.optJSONObject("imageURL")?.optJSONArray("urlList") ?: continue
-                for (j in 0 until list.length()) {
-                    val imageUrl = list.optString(j)
-                    if (TikTokDownloaderService.isAllowedMediaUrl(imageUrl) && imageUrl !in urls) urls += imageUrl
+                val image = images.optJSONObject(i) ?: continue
+                val imageUrl = image.optJSONObject("imageURL")?.optJSONArray("urlList")
+                val candidates = imageUrl ?: image.optJSONObject("image_url")?.optJSONArray("url_list")
+                for (j in 0 until (candidates?.length() ?: 0)) {
+                    val candidate = candidates?.optString(j).orEmpty()
+                    if (TikTokDownloaderService.isAllowedMediaUrl(candidate) && candidate !in urls) urls += candidate
                 }
             }
             if (urls.isEmpty()) throw IllegalStateException("Tidak ditemukan foto dari CDN TikTok.")
             val author = item?.optJSONObject("authorInfo") ?: item?.optJSONObject("author")
+            val music = item?.optJSONObject("music")
+            val musicCandidates = listOf(
+                music?.optString("playUrl"),
+                music?.optString("play_url"),
+                music?.optJSONArray("playUrlList")?.optString(0),
+                music?.optJSONArray("play_url_list")?.optString(0)
+            )
+            val musicUrl = musicCandidates.firstOrNull {
+                !it.isNullOrBlank() && TikTokDownloaderService.isAllowedMediaUrl(it)
+            }
             TikTokPhotoPost(
-                id = item?.optString("id").orEmpty().ifBlank { "photo_${System.currentTimeMillis()}" },
+                id = item?.optString("id").orEmpty().ifBlank {
+                    Regex("""/(?:photo|video)/(\d+)""").find(finalUrl)?.groupValues?.getOrNull(1)
+                        ?: "photo_${System.currentTimeMillis()}"
+                },
                 title = item?.optString("desc").orEmpty().ifBlank { "TikTok Photo Post" },
                 author = author?.optString("nickname").orEmpty().ifBlank { "TikTok Creator" },
                 username = author?.optString("uniqueId").orEmpty().ifBlank {
                     author?.optString("unique_id").orEmpty()
                 }.ifBlank { "creator" },
-                images = urls
+                images = urls,
+                musicUrl = musicUrl
             )
         }
     }
@@ -105,27 +131,33 @@ object TikTokPhotoDownloader {
     fun downloadAll(context: Context, post: TikTokPhotoPost) {
         CoroutineScope(Dispatchers.IO).launch {
             var saved = 0
+            val failures = mutableListOf<Int>()
             post.images.forEachIndexed { index, url ->
-                if (runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }.isSuccess) saved++
+                if (runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }.isSuccess) {
+                    saved++
+                } else {
+                    failures += index + 1
+                }
             }
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "$saved dari ${post.images.size} foto berhasil disimpan ke Galeri.", Toast.LENGTH_LONG).show()
+                val detail = if (failures.isEmpty()) "" else " (gagal: ${failures.joinToString()})"
+                Toast.makeText(context, "$saved dari ${post.images.size} foto berhasil disimpan ke Galeri.$detail", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     fun createSlideshowVideo(context: Context, post: TikTokPhotoPost) {
         CoroutineScope(Dispatchers.IO).launch {
+            val workDir = File(context.cacheDir, "tiktok-slideshow-${post.id}").apply {
+                deleteRecursively()
+                mkdirs()
+            }
             val result = runCatching {
-                val workDir = java.io.File(context.cacheDir, "tiktok-slideshow-${post.id}").apply {
-                    deleteRecursively()
-                    mkdirs()
-                }
                 check(workDir.isDirectory) { "Folder sementara tidak dapat dibuat." }
-                val imageFiles = mutableListOf<java.io.File>()
+                val imageFiles = mutableListOf<File>()
                 post.images.forEachIndexed { index, url ->
                     check(TikTokDownloaderService.isAllowedMediaUrl(url)) { "URL foto tidak valid." }
-                    val file = java.io.File(workDir, "slide_${index.toString().padStart(3, '0')}.jpg")
+                    val file = File(workDir, "slide_${index.toString().padStart(3, '0')}.img")
                     client.newCall(Request.Builder().url(url).header(
                         "User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
                     ).get().build()).execute().use { response ->
@@ -136,34 +168,24 @@ object TikTokPhotoDownloader {
                     check(file.length() > 0L) { "Foto ${index + 1} kosong." }
                     imageFiles += file
                 }
-                val concat = java.io.File(workDir, "slides.txt")
-                concat.writeText(buildString {
-                    imageFiles.forEach { file ->
-                        append("file '").append(file.absolutePath.replace("'", "'\\''")).append("'\n")
-                        append("duration 2\n")
+                val musicFile = post.musicUrl?.let { url ->
+                    if (!TikTokDownloaderService.isAllowedMediaUrl(url)) null else {
+                        val file = File(workDir, "original_music.bin")
+                        runCatching {
+                            client.newCall(Request.Builder().url(url).header(
+                                "User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+                            ).get().build()).execute().use { response ->
+                                check(response.isSuccessful) { "Audio asli gagal diunduh (HTTP ${response.code})." }
+                                val body = response.body ?: error("Data audio kosong.")
+                                file.outputStream().use { output -> body.byteStream().use { it.copyTo(output) } }
+                            }
+                            file.takeIf { it.length() > 0L }
+                        }.getOrNull()
                     }
-                    imageFiles.lastOrNull()?.let { append("file '").append(it.absolutePath.replace("'", "'\\''")).append("'\n") }
-                })
-                val nativeFfmpeg = java.io.File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-                val unpackedFfmpeg = java.io.File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffmpeg")
-                val ffmpeg = listOf(nativeFfmpeg, unpackedFfmpeg).firstOrNull { it.exists() && it.canExecute() }
-                    ?: error("FFmpeg tidak tersedia pada perangkat ini.")
-                val output = java.io.File(workDir, "TikTok_${post.id}_slideshow.mp4")
-                val command = listOf(
-                    ffmpeg.absolutePath, "-y", "-f", "concat", "-safe", "0", "-i", concat.absolutePath,
-                    "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
-                    "-movflags", "+faststart", output.absolutePath
-                )
-                val process = ProcessBuilder(command).redirectErrorStream(true).apply {
-                    environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir +
-                        ":" + (environment()["LD_LIBRARY_PATH"] ?: "")
-                }.start()
-                val log = process.inputStream.bufferedReader().use { it.readText() }
-                val exit = process.waitFor()
-                check(exit == 0 && output.exists() && output.length() > 0L) {
-                    "FFmpeg gagal membuat MP4: ${log.takeLast(500)}"
                 }
+                val output = File(workDir, "TikTok_${post.id}_slideshow.mp4")
+                TikTokSlideshowEncoder.encode(imageFiles, output, musicFile)
+                check(output.exists() && output.length() > 0L) { "Encoder tidak menghasilkan MP4." }
                 val pending = MediaStoreSaver.beginVideoOutput(context, "TikTok_${post.id}_slideshow.mp4", "video/mp4")
                     ?: error("Tidak dapat membuat file MP4 di Galeri.")
                 try {
@@ -173,15 +195,16 @@ object TikTokPhotoDownloader {
                     pending.abort()
                     throw error
                 }
-                workDir.deleteRecursively()
+                musicFile != null
             }
+            workDir.deleteRecursively()
             withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    context,
-                    if (result.isSuccess) "Slideshow MP4 berhasil dibuat dan disimpan ke Galeri."
-                    else "Gagal membuat slideshow: ${result.exceptionOrNull()?.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val message = when {
+                    result.isFailure -> "Gagal membuat slideshow: ${result.exceptionOrNull()?.message}"
+                    result.getOrNull() == true -> "Slideshow MP4 dengan audio asli berhasil disimpan ke Galeri."
+                    else -> "Slideshow MP4 berhasil disimpan. Audio asli tidak tersedia atau formatnya tidak didukung perangkat; video dibuat tanpa suara."
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }
