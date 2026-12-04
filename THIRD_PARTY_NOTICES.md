@@ -1,13 +1,16 @@
 # Third-party software notices
 
-## youtubedl-android
+## NewPipe Extractor
 
-IO Tools integrates `io.github.junkfood02.youtubedl-android:library:0.18.1` and its FFmpeg module to run yt-dlp locally on Android.
+IO Tools uses NewPipe Extractor only to resolve downloadable media streams.
 
-- Upstream: https://github.com/yausername/youtubedl-android
-- License: GNU General Public License v3.0 (GPL-3.0)
-- Source: https://github.com/yausername/youtubedl-android
+- Upstream: https://github.com/TeamNewPipe/NewPipeExtractor
+- Version: v0.27.1
+- Dependency: `com.github.teamnewpipe:NewPipeExtractor:v0.27.1`
+- License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
 
-The upstream project bundles yt-dlp and Android-compatible Python components. Their respective notices and licenses are included by the dependency where provided. FFmpeg's effective license depends on the upstream build configuration; review the exact resolved AAR and its notices before publishing a release.
+Search, playlist browsing, channel browsing, and other NewPipe application features are not integrated. Actual file transfer, validation, progress reporting, cancellation, and storage use IO Tools' existing download manager.
 
-IO Tools is distributed under GPL-3.0 for this integration. Corresponding source code and required notices must accompany distributed binaries.
+NewPipe Extractor requires core-library desugaring with the NIO support artifact when used with minSdk below 33. Required Rhino keep rules are included in the app's ProGuard configuration.
+
+IO Tools is distributed under GPL-3.0. Corresponding source code and required notices must accompany distributed binaries.
