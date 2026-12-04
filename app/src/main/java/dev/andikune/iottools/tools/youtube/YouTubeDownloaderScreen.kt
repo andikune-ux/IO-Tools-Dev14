@@ -43,6 +43,7 @@ fun YouTubeDownloaderScreen() {
     var activeDownloadLabel by remember { mutableStateOf("") }
     var activeDownloadProgress by remember { mutableFloatStateOf(-1f) }
     var activeDownloadEta by remember { mutableStateOf("") }
+    var activeDownloadStatus by remember { mutableStateOf("Menyiapkan unduhan...") }
     var isCancelingDownload by remember { mutableStateOf(false) }
     var videoResult by remember { mutableStateOf<YouTubeVideoData?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -379,7 +380,7 @@ fun YouTubeDownloaderScreen() {
                                         "Progress: ${activeDownloadProgress.toInt().coerceIn(0, 100)}% " +
                                             activeDownloadEta
                                     } else {
-                                        "Menunggu data progres unduhan..."
+                                        "activeDownloadStatus"
                                     },
                                     color = TextSecondary,
                                     style = MaterialTheme.typography.labelSmall
@@ -488,11 +489,15 @@ fun YouTubeDownloaderScreen() {
                                         activeDownloadLabel = format.label
                                         activeDownloadProgress = -1f
                                         activeDownloadEta = ""
+                                        activeDownloadStatus = "Menghubungkan ke server YouTube..."
                                         isCancelingDownload = false
                                     },
                                     onProgress = { progress, eta ->
                                         if (progress >= 0f) activeDownloadProgress = progress
                                         activeDownloadEta = if (eta >= 0L) "• ETA ${eta}s" else ""
+                                    },
+                                    onProgressMessage = { message ->
+                                        activeDownloadStatus = message
                                     },
                                     onFinished = { processId, outcome ->
                                         if (activeDownloadProcessId == processId) {
@@ -500,6 +505,7 @@ fun YouTubeDownloaderScreen() {
                                             activeDownloadLabel = ""
                                             activeDownloadProgress = -1f
                                             activeDownloadEta = ""
+                                            activeDownloadStatus = if (outcome.isSuccess) "Unduhan selesai." else (outcome.exceptionOrNull()?.message ?: "Unduhan gagal.")
                                             isCancelingDownload = false
                                             statusLogs = statusLogs + if (outcome.isSuccess) {
                                                 "[SUCCESS] Unduhan YouTube selesai."
