@@ -134,13 +134,11 @@ fun CyberTerminalHeader(
  * Matte action-button palette. Each label gets its own stable word-color
  * combination; spaces and punctuation stay attached to their words.
  */
-private val ActionWordPalette = listOf(
-    Color(0xFFE66AA8), // matte pink
-    Color(0xFF43A878), // matte green
-    Color(0xFF4A91D4), // matte blue
-    Color(0xFF9A78C7), // matte purple
-    Color(0xFFD39A55)  // matte amber
-)
+private fun actionWordColor(seed: Int, wordIndex: Int): Color {
+    // Golden-angle hue spacing avoids the five-color palette repeating on long labels.
+    val hue = (seed * 137.508f + wordIndex * 137.508f) % 360f
+    return Color.hsv(hue, 0.48f, 0.86f)
+}
 
 private val ActionButtonFont = FontFamily(
     Font(R.font.titan_one, weight = FontWeight.Bold)
@@ -152,18 +150,18 @@ private val ActionButtonFont = FontFamily(
  */
 @Composable
 private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
-    val seed = (text.hashCode() and Int.MAX_VALUE) % ActionWordPalette.size
+    val seed = text.hashCode() and Int.MAX_VALUE
     val styled = buildAnnotatedString {
         val words = Regex("\\S+").findAll(text).toList()
         var cursor = 0
         words.forEachIndexed { index, match ->
             if (match.range.first > cursor) append(text.substring(cursor, match.range.first))
-            val first = (seed + index) % ActionWordPalette.size
+            val wordColor = actionWordColor(seed, index)
             val wordBrush = Brush.horizontalGradient(
                 colors = listOf(
-                    ActionWordPalette[first],
-                    ActionWordPalette[(first + 2) % ActionWordPalette.size],
-                    ActionWordPalette[(first + 4) % ActionWordPalette.size]
+                    wordColor,
+                    actionWordColor(seed, index + 1),
+                    actionWordColor(seed, index + 2)
                 )
             )
             val wordStyle = if (words.size == 1) {
@@ -174,7 +172,7 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
                 )
             } else {
                 SpanStyle(
-                    color = if (enabled) ActionWordPalette[first] else TextMuted,
+                    color = if (enabled) wordColor else TextMuted,
                     fontFamily = ActionButtonFont,
                     fontWeight = FontWeight.Normal
                 )
