@@ -28,7 +28,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import dev.andikune.iottools.R
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
@@ -132,13 +135,21 @@ fun CyberTerminalHeader(
  * combination; spaces and punctuation stay attached to their words.
  */
 private val ActionWordPalette = listOf(
-    Color(0xFFD85B9A), // matte pink
-    Color(0xFF278B60), // matte green
-    Color(0xFF347FC1), // matte blue
-    Color(0xFF8A63B5), // matte purple
-    Color(0xFFB87935)  // matte amber
+    Color(0xFFE66AA8), // matte pink
+    Color(0xFF43A878), // matte green
+    Color(0xFF4A91D4), // matte blue
+    Color(0xFF9A78C7), // matte purple
+    Color(0xFFD39A55)  // matte amber
 )
 
+private val ActionButtonFont = FontFamily(
+    Font(R.font.fredoka, weight = FontWeight.Bold)
+)
+
+/**
+ * Every complete word receives its own matte multi-color blend.
+ * The gradient is scoped to the word span, never to individual letters.
+ */
 @Composable
 private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
     val seed = (text.hashCode() and Int.MAX_VALUE) % ActionWordPalette.size
@@ -147,7 +158,21 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
         var cursor = 0
         words.forEachIndexed { index, match ->
             if (match.range.first > cursor) append(text.substring(cursor, match.range.first))
-            withStyle(SpanStyle(color = if (enabled) ActionWordPalette[(seed + index) % ActionWordPalette.size] else TextMuted)) {
+            val first = (seed + index) % ActionWordPalette.size
+            val wordBrush = Brush.horizontalGradient(
+                colors = listOf(
+                    ActionWordPalette[first],
+                    ActionWordPalette[(first + 2) % ActionWordPalette.size],
+                    ActionWordPalette[(first + 4) % ActionWordPalette.size]
+                )
+            )
+            withStyle(
+                SpanStyle(
+                    brush = if (enabled) wordBrush else Brush.horizontalGradient(listOf(TextMuted, TextMuted)),
+                    fontFamily = ActionButtonFont,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
+                )
+            ) {
                 append(match.value)
             }
             cursor = match.range.last + 1
@@ -156,9 +181,9 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
     }
     Text(
         text = styled,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-        letterSpacing = 0.2.sp
+        style = MaterialTheme.typography.labelLarge.copy(fontFamily = ActionButtonFont),
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+        letterSpacing = 0.1.sp
     )
 }
 
@@ -177,7 +202,7 @@ fun CyberButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFFF5F5F0),
             contentColor = Color(0xFF347FC1),
@@ -203,7 +228,7 @@ fun CyberSecondaryButton(
 ) {
     Button(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFFF5F5F0),
             contentColor = Color(0xFF347FC1)
