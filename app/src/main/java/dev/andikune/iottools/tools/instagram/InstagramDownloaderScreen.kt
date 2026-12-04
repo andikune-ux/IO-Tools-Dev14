@@ -279,7 +279,7 @@ fun InstagramDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Bagikan", fontSize = 12.sp, color = TextPrimary)
+                                CyberActionButtonLabel("Bagikan")
                             }
                         }
                     }
@@ -384,7 +384,7 @@ fun InstagramDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (item.isVideo) "Unduh Video" else "Unduh Foto", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                CyberActionButtonLabel(if (item.isVideo) "Unduh Video" else "Unduh Foto")
                             }
                         }
                     }
