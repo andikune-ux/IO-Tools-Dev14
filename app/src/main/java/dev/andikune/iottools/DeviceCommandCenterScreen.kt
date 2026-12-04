@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -140,6 +143,26 @@ fun DeviceCommandCenterScreen() {
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var updateCheckError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun checkForUpdates() {
+        isCheckingUpdate = true
+        updateCheckError = null
+        updateCheckResult = null
+        try {
+            updateCheckResult = withContext(Dispatchers.IO) {
+                UpdateChecker.check(BuildConfig.VERSION_NAME)
+            }
+        } catch (e: Exception) {
+            updateCheckError = e.message ?: "Tidak dapat menghubungi GitHub."
+        } finally {
+            isCheckingUpdate = false
+            showUpdateDialog = true
+        }
+    }
 
     suspend fun loadWeather() {
         weatherLoading = true
@@ -303,6 +326,78 @@ fun DeviceCommandCenterScreen() {
         item {
             Text("Data perangkat dibaca lokal dari Android. Sebagian informasi hardware dapat dibatasi oleh vendor atau versi Android.", color = Color(0xFF8296AA), fontSize = 11.sp)
         }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, DashboardBorder, RoundedCornerShape(20.dp))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("CEK UPDATE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
+                        Text("Periksa versi terbaru iD-Tools Dev14", color = Color(0xFF9BAEC3), fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { scope.launch { checkForUpdates() } },
+                        enabled = !isCheckingUpdate,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF286080))
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Update, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cek Update", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showUpdateDialog) {
+        val result = updateCheckResult
+        AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            title = {
+                Text(
+                    when {
+                        updateCheckError != null -> "Pengecekan update gagal"
+                        result?.updateAvailable == true -> "Update tersedia"
+                        else -> "Aplikasi sudah terbaru"
+                    }
+                )
+            },
+            text = {
+                Text(
+                    when {
+                        updateCheckError != null -> updateCheckError!!
+                        result?.updateAvailable == true -> "Versi terpasang: ${result.currentVersion}\nVersi terbaru: ${result.latestVersion}"
+                        result != null -> "Versi terpasang: ${result.currentVersion}\nVersi terbaru: ${result.latestVersion}"
+                        else -> "Belum ada informasi versi."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val apkUrl = result?.apkDownloadUrl
+                    if (result?.updateAvailable == true && !apkUrl.isNullOrBlank()) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl))) }
+                    }
+                    showUpdateDialog = false
+                }) {
+                    Text(if (result?.updateAvailable == true) "Unduh APK" else "Tutup")
+                }
+            },
+            dismissButton = {
+                if (result?.updateAvailable == true) {
+                    TextButton(onClick = { showUpdateDialog = false }) { Text("Nanti") }
+                }
+            }
+        )
     }
 }
 
