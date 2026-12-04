@@ -57,41 +57,6 @@ object YouTubeDownloaderService {
         return candidate.takeIf { idPattern.matches(it) }
     }
 
-    /**
-     * Keeps format IDs restricted to a single safe yt-dlp selector token.
-     * This helper is retained for validation/tests; the downloader engine is disabled.
-     */
-    fun buildFormatSelector(formatId: String, hasAudio: Boolean): String? {
-        val id = formatId.trim()
-        if (!Regex("^[A-Za-z0-9_-]{1,32}$").matches(id)) return null
-        return if (hasAudio) id else "$id+bestaudio/$id"
-    }
-
-    fun isSupportedFormatExtension(extension: String, audioOnly: Boolean): Boolean {
-        val ext = extension.trim().removePrefix(".").lowercase()
-        return if (audioOnly) {
-            ext in setOf("m4a", "webm", "mp3", "aac", "oga", "opus", "wav")
-        } else {
-            ext in setOf("mp4", "webm")
-        }
-    }
-
-    fun mimeTypeForOutputExtension(extension: String): String? {
-        return when (extension.trim().removePrefix(".").lowercase()) {
-            "mp4" -> "video/mp4"
-            "webm" -> "video/webm"
-            "mkv" -> "video/x-matroska"
-            "mov" -> "video/quicktime"
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            "aac" -> "audio/aac"
-            "opus" -> "audio/opus"
-            "oga" -> "audio/ogg"
-            "wav" -> "audio/wav"
-            else -> null
-        }
-    }
-
     suspend fun fetchVideoDetails(rawUrl: String): Result<YouTubeVideoData> {
         if (extractVideoId(rawUrl) == null) {
             return Result.failure(IllegalArgumentException("Tautan YouTube tidak valid."))
