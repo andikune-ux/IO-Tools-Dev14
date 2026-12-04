@@ -41,6 +41,9 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SdStorage
@@ -127,6 +130,11 @@ private data class DeviceSnapshot(
     val uptime: String
 )
 
+private data class SavedUpdateApk(val file: File) {
+    val name: String get() = file.name
+    val size: Long get() = file.length()
+}
+
 private data class WeatherSnapshot(
     val city: String,
     val temperature: Double,
@@ -158,6 +166,7 @@ fun DeviceCommandCenterScreen() {
     var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var updateCheckError by remember { mutableStateOf<String?>(null) }
     val updateDownloadState by UpdateApkDownloadController.state.collectAsState()
+    var savedApks by remember { mutableStateOf<List<SavedUpdateApk>>(emptyList()) }
     val updatePrefs = remember { context.getSharedPreferences("idtools_update_prefs", Context.MODE_PRIVATE) }
 
     suspend fun checkForUpdates(showResult: Boolean = true) {
@@ -190,6 +199,20 @@ fun DeviceCommandCenterScreen() {
         UpdateApkDownloadController.start(context, url, result.latestVersion)
     }
 
+    fun installSavedApk(saved: SavedUpdateApk) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Toast.makeText(context, "Aktifkan izin instalasi dari sumber ini, lalu tekan ikon Pasang lagi.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", saved.file)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Tidak dapat membuka pemasang Android: ${e.message ?: "kesalahan"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun installDownloadedUpdate() {
         val saved = updateDownloadState.result?.takeIf { it.version == updateCheckResult?.latestVersion } ?: return
         val uri = saved.file?.let {
@@ -219,6 +242,8 @@ fun DeviceCommandCenterScreen() {
     LaunchedEffect(Unit) {
         loadWeather()
     }
+    LaunchedEffect(Unit) { savedApks = loadSavedUpdateApks() }
+    LaunchedEffect(updateDownloadState.result) { savedApks = loadSavedUpdateApks() }
     LaunchedEffect(Unit) {
         if (System.currentTimeMillis() - updatePrefs.getLong("last_check_ms", 0L) >= 6 * 60 * 60 * 1000L) {
             checkForUpdates(showResult = false)
@@ -403,6 +428,30 @@ fun DeviceCommandCenterScreen() {
                     }
                 }
             }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().border(1.dp, DashboardBorder, RoundedCornerShape(20.dp))) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("APK YANG SUDAH DIUNDUH", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { savedApks = loadSavedUpdateApks() }) { Icon(Icons.Default.Refresh, contentDescription = "Muat ulang daftar APK", tint = DashboardCyan) }
+                    }
+                    if (savedApks.isEmpty()) Text("Belum ada APK yang dapat ditampilkan dari folder Pembaruan Aplikasi.", color = Color(0xFF9BAEC3), fontSize = 12.sp)
+                    else savedApks.forEach { saved ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(saved.name, color = Color.White, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(formatUpdateBytes(saved.size), color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                            }
+                            IconButton(onClick = { installSavedApk(saved) }) { Icon(Icons.Default.SystemUpdateAlt, contentDescription = "Pasang APK", tint = DashboardGreen) }
+                            IconButton(onClick = {
+                                if (runCatching { saved.file.delete() }.getOrDefault(false)) { savedApks = loadSavedUpdateApks(); Toast.makeText(context, "APK dihapus.", Toast.LENGTH_SHORT).show() }
+                                else Toast.makeText(context, "APK tidak dapat dihapus.", Toast.LENGTH_SHORT).show()
+                            }) { Icon(Icons.Default.Delete, contentDescription = "Hapus APK", tint = Color(0xFFFF8A80)) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -424,7 +473,7 @@ fun DeviceCommandCenterScreen() {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("DESKRIPSI PEMBARUAN", color = DashboardCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                             val description = result.releaseNotes.ifBlank {
-                                "Rilis ini belum menyertakan catatan perubahan yang terperinci."
+                                "Pembaruan versi ${result.latestVersion} tersedia. Catatan rilis belum diisi pada halaman GitHub untuk versi ini."
                             }
                             Column(
                                 modifier = Modifier
@@ -682,3 +731,12 @@ private fun formatUpdateBytes(bytes: Long): String {
 
 private fun formatUpdateSpeed(bytesPerSecond: Long): String =
     if (bytesPerSecond <= 0L) "Menghitung..." else "${formatUpdateBytes(bytesPerSecond)}/s"
+
+
+private fun loadSavedUpdateApks(): List<SavedUpdateApk> = runCatching {
+    val folder = StorageAccess.updateDirectory()
+    if (!folder.isDirectory) emptyList() else folder.listFiles().orEmpty()
+        .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+        .sortedByDescending { it.lastModified() }
+        .map(::SavedUpdateApk)
+}.getOrDefault(emptyList())
