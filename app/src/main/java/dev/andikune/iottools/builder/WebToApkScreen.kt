@@ -769,7 +769,7 @@ fun WebToApkScreen() {
                             ) {
                                 Icon(Icons.Default.Launch, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Buka WebView", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                                CyberActionButtonLabel("Buka WebView")
                             }
                             OutlinedButton(
                                 onClick = {
