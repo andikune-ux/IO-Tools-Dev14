@@ -4,18 +4,18 @@
 #
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
-
+#
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
-
+#
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
-
+#
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
@@ -31,7 +31,8 @@
 -keep class org.mozilla.classfile.ClassFileWriter { *; }
 -dontwarn org.mozilla.javascript.tools.**
 
-# Rhino's optional Java SE bean-introspection and javax.script adapters are not
-# available on Android; NewPipe uses Rhino's core runtime, not these adapters.
+# Rhino's optional Java SE bean-introspection, scripting and Dynalink adapters are
+# unavailable on Android. NewPipe uses Rhino's core runtime, not these adapters.
 -dontwarn java.beans.**
 -dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
