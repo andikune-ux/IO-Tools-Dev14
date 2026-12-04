@@ -150,8 +150,28 @@ private val ActionButtonFont = FontFamily(
  * Every complete word receives its own matte multi-color blend.
  * The gradient is scoped to the word span, never to individual letters.
  */
+private fun isToolkitProStyledActionLabel(text: String): Boolean {
+    val label = text.trim().uppercase()
+    return label == "BUKA" ||
+        label == "SIMPAN" ||
+        label == "BUAT SECRET BARU" ||
+        label == "SIMPAN SECRET" ||
+        label == "PROSES LINK & AMBIL VIDEO" ||
+        label == "UNDUH" ||
+        label.startsWith("UNDUH ")
+}
+
+/**
+ * Applies the approved Toolkit Pro label palette only to the explicitly
+ * approved action types. Other labels retain standard Material button text.
+ */
 @Composable
 fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
+    if (!isToolkitProStyledActionLabel(text)) {
+        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        return
+    }
+
     val seed = text.hashCode() and Int.MAX_VALUE
     val styled = buildAnnotatedString {
         val words = Regex("\\S+").findAll(text).toList()
@@ -179,9 +199,7 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
                     fontWeight = FontWeight.Normal
                 )
             }
-            withStyle(wordStyle) {
-                append(match.value)
-            }
+            withStyle(wordStyle) { append(match.value) }
             cursor = match.range.last + 1
         }
         if (cursor < text.length) append(text.substring(cursor))
@@ -195,7 +213,7 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
 }
 
 /**
- * Matte white action button with individually colored words.
+ * Modern Primary Pill Button with vibrant gradient.
  */
 @Composable
 fun CyberButton(
@@ -209,59 +227,29 @@ fun CyberButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFFF5F5F0),
-            contentColor = Color(0xFF347FC1),
-            disabledContainerColor = Color(0xFFE4E4DF),
+            containerColor = color,
+            contentColor = textColor,
+            disabledContainerColor = SlateSurface,
             disabledContentColor = TextMuted
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        modifier = modifier.height(50.dp).fillMaxWidth()
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp),
+        modifier = modifier
+            .height(50.dp)
+            .fillMaxWidth()
     ) {
-        CyberActionButtonLabel(text = text, enabled = enabled)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.3.sp
+        )
     }
 }
 
 /**
- * Shared action button for screens that previously used Material buttons directly.
- * Keeps the rounded matte surface and applies the per-word label treatment.
- */
-@Composable
-fun CyberActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    height: Dp = 48.dp,
-    leadingIcon: (@Composable () -> Unit)? = null
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFFF5F5F0),
-            contentColor = Color(0xFF347FC1),
-            disabledContainerColor = Color(0xFFE4E4DF),
-            disabledContentColor = TextMuted
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = modifier.heightIn(min = height)
-    ) {
-        if (leadingIcon != null) {
-            CompositionLocalProvider(LocalContentColor provides Color(0xFF347FC1)) {
-                leadingIcon()
-            }
-            Spacer(Modifier.width(7.dp))
-        }
-        CyberActionButtonLabel(text = text, enabled = enabled)
-    }
-}
-
-/**
- * Secondary matte action button; retains its original dimensions and shape.
+ * Modern Secondary Outlined Button.
  */
 @Composable
 fun CyberSecondaryButton(
@@ -270,17 +258,24 @@ fun CyberSecondaryButton(
     modifier: Modifier = Modifier,
     color: Color = PrimaryIndigoLight
 ) {
-    Button(
+    OutlinedButton(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFFF5F5F0),
-            contentColor = Color(0xFF347FC1)
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = color,
+            containerColor = SlateSurface.copy(alpha = 0.5f)
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        modifier = modifier.height(46.dp).fillMaxWidth()
+        border = BorderStroke(1.dp, SlateBorder),
+        modifier = modifier
+            .height(46.dp)
+            .fillMaxWidth()
     ) {
-        CyberActionButtonLabel(text = text)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
