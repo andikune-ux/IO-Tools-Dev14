@@ -33,10 +33,10 @@ private enum class WaVariant(val label: String, val preferenceKey: String) {
 
 private data class WaStatusFile(val uri: Uri, val name: String, val mime: String, val size: Long)
 
-private fun defaultStatusesTreeUri(variant: WaVariant): Uri {
+private fun defaultMediaTreeUri(variant: WaVariant): Uri {
     val relativePath = when (variant) {
-        WaVariant.PERSONAL -> "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"
-        WaVariant.BUSINESS -> "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses"
+        WaVariant.PERSONAL -> "Android/media/com.whatsapp/WhatsApp/Media"
+        WaVariant.BUSINESS -> "Android/media/com.whatsapp.w4b/WhatsApp Business/Media"
     }
     return DocumentsContract.buildTreeDocumentUri(
         "com.android.externalstorage.documents",
@@ -44,17 +44,28 @@ private fun defaultStatusesTreeUri(variant: WaVariant): Uri {
     )
 }
 
+private fun isDirectStatusesTree(uri: Uri): Boolean = runCatching {
+    DocumentsContract.getTreeDocumentId(uri).endsWith("/.Statuses", ignoreCase = true)
+}.getOrDefault(false)
+
 @Composable
 fun WhatsAppStatusDownloaderScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("wa_status_downloader", 0) }
     var variant by remember { mutableStateOf(WaVariant.PERSONAL) }
-    var mediaFolder by remember(variant) { mutableStateOf(prefs.getString(variant.preferenceKey, null)?.let(Uri::parse)) }
+    var mediaFolder by remember(variant) {
+        mutableStateOf(prefs.getString(variant.preferenceKey, null)?.let(Uri::parse)?.takeUnless { saved ->
+            if (isDirectStatusesTree(saved)) {
+                prefs.edit().remove(variant.preferenceKey).apply()
+                true
+            } else false
+        })
+    }
     var statuses by remember { mutableStateOf<List<WaStatusFile>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Pemilih folder akan diarahkan langsung ke .Statuses WhatsApp.") }
+    var message by remember { mutableStateOf("Pilih folder Media WhatsApp. Aplikasi akan membaca .Statuses di dalamnya.") }
 
     fun loadStatuses(uri: Uri?) {
         loading = true
@@ -63,12 +74,12 @@ fun WhatsAppStatusDownloaderScreen() {
                 runCatching {
                     val selectedFolder = uri?.let { DocumentFile.fromTreeUri(context, it) }
                         ?: throw IllegalStateException("Pilih folder .Statuses WhatsApp.")
-                    // Pengguna boleh memilih .Statuses secara langsung atau Media sebagai jalur cadangan.
-                    val statusDir = if (selectedFolder.name == ".Statuses") {
-                        selectedFolder
-                    } else {
-                        selectedFolder.findFile(".Statuses")
-                    } ?: throw IllegalStateException("Folder .Statuses tidak ditemukan. Pilih folder .Statuses secara langsung atau folder Media WhatsApp sebagai alternatif.")
+                    // Gunakan Media sebagai titik akses yang kompatibel; baca .Statuses di dalamnya.
+                    if (selectedFolder.name == ".Statuses") {
+                        throw IllegalStateException("Pilih folder Media WhatsApp, bukan .Statuses. Aplikasi akan membuka .Statuses secara otomatis.")
+                    }
+                    val statusDir = selectedFolder.findFile(".Statuses")
+                        ?: throw IllegalStateException("Folder .Statuses tidak ditemukan di dalam folder yang dipilih. Pilih folder Media WhatsApp.")
                     statusDir.listFiles().filter { file ->
                         file.isFile && (file.type?.startsWith("image/") == true || file.type?.startsWith("video/") == true)
                     }
@@ -89,19 +100,24 @@ fun WhatsAppStatusDownloaderScreen() {
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val pickedFolder = DocumentFile.fromTreeUri(context, uri)
+            if (pickedFolder?.name == ".Statuses" || isDirectStatusesTree(uri)) {
+                message = "Folder .Statuses tidak dipilih langsung. Pilih folder Media WhatsApp agar pembacaan Story kompatibel."
+            } else {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                mediaFolder = uri
+                prefs.edit().putString(variant.preferenceKey, uri.toString()).apply()
+                loadStatuses(uri)
             }
-            mediaFolder = uri
-            prefs.edit().putString(variant.preferenceKey, uri.toString()).apply()
-            loadStatuses(uri)
         }
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Status WA", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Ambil foto dan video Status yang sudah tersedia di penyimpanan perangkat.", style = MaterialTheme.typography.bodyMedium)
-        Text("Folder tujuan: .Statuses/${variant.label}. Jika folder tidak dapat dibuka, pilih folder Media WhatsApp.", style = MaterialTheme.typography.bodySmall)
+        Text("Pilih folder Media ${variant.label}. Foto dan video akan dibaca otomatis dari subfolder .Statuses.", style = MaterialTheme.typography.bodySmall)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             WaVariant.values().forEachIndexed { index, item ->
                 SegmentedButton(
@@ -111,17 +127,17 @@ fun WhatsAppStatusDownloaderScreen() {
                         mediaFolder = prefs.getString(item.preferenceKey, null)?.let(Uri::parse)
                         statuses = emptyList()
                         selected = emptySet()
-                        message = "Pilih folder .Statuses ${item.label}; jika tidak tersedia, pilih folder Media sebagai alternatif."
+                        message = "Pilih folder Media ${item.label}. Aplikasi akan mencari .Statuses di dalamnya."
                     },
                     shape = SegmentedButtonDefaults.itemShape(index, WaVariant.values().size)
                 ) { Text(item.label) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { folderPicker.launch(mediaFolder ?: defaultStatusesTreeUri(variant)) }) {
+            Button(onClick = { folderPicker.launch(mediaFolder ?: defaultMediaTreeUri(variant)) }) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text(if (mediaFolder == null) "Pilih folder .Statuses" else "Ganti folder")
+                Text(if (mediaFolder == null) "Pilih folder Media" else "Ganti folder")
             }
             IconButton(onClick = { loadStatuses(mediaFolder) }, enabled = mediaFolder != null && !loading) {
                 Icon(Icons.Default.Refresh, contentDescription = "Muat ulang")
