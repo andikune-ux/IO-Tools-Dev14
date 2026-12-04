@@ -166,13 +166,20 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
                     ActionWordPalette[(first + 4) % ActionWordPalette.size]
                 )
             )
-            withStyle(
+            val wordStyle = if (words.size == 1) {
                 SpanStyle(
                     brush = if (enabled) wordBrush else Brush.horizontalGradient(listOf(TextMuted, TextMuted)),
                     fontFamily = ActionButtonFont,
                     fontWeight = FontWeight.Normal
                 )
-            ) {
+            } else {
+                SpanStyle(
+                    color = if (enabled) ActionWordPalette[first] else TextMuted,
+                    fontFamily = ActionButtonFont,
+                    fontWeight = FontWeight.Normal
+                )
+            }
+            withStyle(wordStyle) {
                 append(match.value)
             }
             cursor = match.range.last + 1
