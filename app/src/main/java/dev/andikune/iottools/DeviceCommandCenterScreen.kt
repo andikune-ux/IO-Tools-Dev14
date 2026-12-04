@@ -470,10 +470,7 @@ fun DeviceCommandCenterScreen() {
                                 Text(description, color = Color(0xFFD3DFEA), fontSize = 13.sp, lineHeight = 19.sp)
                                 Text("DETAIL COMMIT", color = DashboardCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                 Text(
-                                    result.releaseNotes.lineSequence()
-                                        .filter { it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") }
-                                        .joinToString("\n")
-                                        .ifBlank { "Rincian commit belum dicantumkan pada catatan rilis." },
+                                    result.commitDetails.ifBlank { "Rincian commit belum dicantumkan pada catatan rilis." },
                                     color = Color(0xFFB8C9D9),
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp
