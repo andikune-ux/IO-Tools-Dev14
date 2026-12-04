@@ -46,7 +46,7 @@ fun TikTokDownloaderScreen() {
         mutableStateOf(
             listOf(
                 "[INIT] TikTok local extractor siap.",
-                "[ENGINE] yt-dlp + FFmpeg untuk video publik dan ekstraksi audio."
+                "[ENGINE] TikWM untuk video • Android MediaCodec untuk slideshow foto."
             )
         )
     }
@@ -77,31 +77,34 @@ fun TikTokDownloaderScreen() {
             errorMessage = null
             videoResult = null
             photoResult = null
-            val photoMode = inputUrl.contains("/photo/", ignoreCase = true)
+            val shortLink = inputUrl.contains("vt.tiktok.com", ignoreCase = true) || inputUrl.contains("vm.tiktok.com", ignoreCase = true) || inputUrl.contains("v.tiktok.com", ignoreCase = true)
+            val photoMode = inputUrl.contains("/photo/", ignoreCase = true) || shortLink
             statusLogs = statusLogs + "[REQUEST] Memproses ${if (photoMode) "post foto" else "video"} TikTok: ${inputUrl.take(45)}..."
             val started = System.currentTimeMillis()
+            var photoFailure: Throwable? = null
             if (photoMode) {
-                val result = TikTokPhotoDownloader.resolve(inputUrl)
-                isLoading = false
-                result.onSuccess { data ->
-                    photoResult = data
-                    statusLogs = statusLogs + "[SUCCESS] ${data.images.size} foto ditemukan dalam ${System.currentTimeMillis() - started}ms."
-                }.onFailure { error ->
-                    errorMessage = error.message ?: "Gagal membaca post foto TikTok."
-                    statusLogs = statusLogs + "[ERROR] Gagal: ${error.message}"
-                }
-            } else {
-                val result = TikTokDownloaderService.fetchVideoDetails(context, inputUrl)
-                isLoading = false
-                result.onSuccess { data ->
-                    videoResult = data
-                    statusLogs = statusLogs + "[SUCCESS] Resolusi video selesai dalam ${System.currentTimeMillis() - started}ms."
-                    statusLogs = statusLogs + "[STREAM] ${data.title.take(30)}... (${data.videoSizeFormatted})"
-                }.onFailure { error ->
-                    errorMessage = error.message ?: "Terjadi kesalahan saat memproses tautan."
-                    statusLogs = statusLogs + "[ERROR] Gagal: ${error.message}"
-                }
+                TikTokPhotoDownloader.resolve(inputUrl)
+                    .onSuccess { data ->
+                        photoResult = data
+                        statusLogs = statusLogs + "[SUCCESS] ${data.images.size} foto ditemukan dalam ${System.currentTimeMillis() - started}ms."
+                    }
+                    .onFailure { photoFailure = it }
             }
+            if (photoResult == null) {
+                TikTokDownloaderService.fetchVideoDetails(context, inputUrl)
+                    .onSuccess { data ->
+                        videoResult = data
+                        statusLogs = statusLogs + "[SUCCESS] Resolusi video selesai dalam ${System.currentTimeMillis() - started}ms."
+                        statusLogs = statusLogs + "[STREAM] ${data.title.take(30)}... (${data.videoSizeFormatted})"
+                    }
+                    .onFailure { error ->
+                        errorMessage = if (photoFailure != null) {
+                            "Gagal membaca post foto maupun video: ${photoFailure?.message ?: error.message}"
+                        } else error.message ?: "Terjadi kesalahan saat memproses tautan."
+                        statusLogs = statusLogs + "[ERROR] Gagal: ${errorMessage}"
+                    }
+            }
+            isLoading = false
         }
     }
 
@@ -115,7 +118,7 @@ fun TikTokDownloaderScreen() {
         item {
             CyberTerminalHeader(
                 title = "TIKTOK DOWNLOADER PRO",
-                subtitle = "Download Video TikTok Tanpa Watermark (HD) & Audio MP3",
+                subtitle = "Video tanpa watermark • Foto carousel • Slideshow MP4",
                 statusText = "TIKWM API READY",
                 statusColor = AccentRose
             )
@@ -268,6 +271,7 @@ fun TikTokDownloaderScreen() {
                     Text("@${photo.username} • ${photo.images.size} foto", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(photo.title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                    Text(if (photo.musicUrl != null) "Audio asli terdeteksi dari metadata post." else "Metadata audio asli tidak tersedia; slideshow mungkin tanpa suara.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { TikTokPhotoDownloader.createSlideshowVideo(context, photo) },
@@ -317,7 +321,7 @@ fun TikTokDownloaderScreen() {
                         }
                     }
                     Text(
-                        "Untuk slideshow yang dibagikan sebagai video, tempel link video TikTok agar diunduh melalui mode video.",
+                        "Foto dapat diunduh satu per satu atau sekaligus. Slideshow memakai encoder bawaan Android; audio disertakan jika format sumber kompatibel dengan MP4.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
