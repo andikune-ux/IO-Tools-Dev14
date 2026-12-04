@@ -10,7 +10,8 @@ internal data class UpdateCheckResult(
     val latestVersion: String,
     val updateAvailable: Boolean,
     val releasePageUrl: String,
-    val apkDownloadUrl: String?
+    val apkDownloadUrl: String?,
+    val releaseNotes: String
 )
 
 internal object UpdateChecker {
@@ -55,7 +56,8 @@ internal object UpdateChecker {
                     ?: error("Tautan APK tidak tepercaya.")
             } else null
 
-            return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl)
+            val releaseNotes = release.optString("body").trim()
+            return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes)
         }
     }
 
