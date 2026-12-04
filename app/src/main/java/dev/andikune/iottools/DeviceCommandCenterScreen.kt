@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cloud
@@ -451,6 +454,33 @@ fun DeviceCommandCenterScreen() {
                         result != null -> "Versi terpasang: ${result.currentVersion}\nVersi terbaru: ${result.latestVersion}"
                         else -> "Belum ada informasi versi."
                     })
+                    if (result?.updateAvailable == true) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("DESKRIPSI PEMBARUAN", color = DashboardCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            val description = result.releaseNotes.ifBlank {
+                                "Rilis ini belum menyertakan catatan perubahan yang terperinci."
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(description, color = Color(0xFFD3DFEA), fontSize = 13.sp, lineHeight = 19.sp)
+                                Text("DETAIL COMMIT", color = DashboardCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Text(
+                                    result.releaseNotes.lineSequence()
+                                        .filter { it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") }
+                                        .joinToString("\n")
+                                        .ifBlank { "Rincian commit belum dicantumkan pada catatan rilis." },
+                                    color = Color(0xFFB8C9D9),
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
                     if (downloadId != null) {
                         Text("Mengunduh APK… $downloadProgress%")
                         LinearProgressIndicator(progress = { downloadProgress / 100f }, modifier = Modifier.fillMaxWidth())
