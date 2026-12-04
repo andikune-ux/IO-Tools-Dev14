@@ -737,7 +737,7 @@ fun WebToApkScreen() {
                             Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("BUAT IKON LAYAR UTAMA & BUKA", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                CyberActionButtonLabel("BUAT IKON LAYAR UTAMA & BUKA")
                                 Text("Shortcut nyata ke WebView fullscreen, bukan APK palsu", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.92f))
                             }
                         }
