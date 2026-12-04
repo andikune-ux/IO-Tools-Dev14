@@ -12,20 +12,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.URLUtil
 import android.widget.Toast
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
 import dev.andikune.iottools.tools.common.AppDownloadManager
 import dev.andikune.iottools.tools.common.MediaStoreSaver
 import dev.andikune.iottools.tools.common.VideoDownloadHelper
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
 
@@ -436,49 +431,10 @@ object UcMediaSnifferService {
             return
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val processId = "uc-media-${System.currentTimeMillis()}"
-            val outputDir = File(context.cacheDir, "uc-media-downloads/$processId").apply { mkdirs() }
-            val result = runCatching {
-                val outputTemplate = File(outputDir, "%(title).100B [%(id)s].%(ext)s").absolutePath
-                val request = YoutubeDLRequest(item.url).apply {
-                    addOption("-o", outputTemplate)
-                    addOption("--no-warnings")
-                    addOption("--no-playlist")
-                    addOption("--newline")
-                    addOption("--no-write-thumbnail")
-                    addOption("--no-write-info-json")
-                    addOption("--no-write-subs")
-                    addOption("--no-write-auto-subs")
-                    addOption("--merge-output-format", "mp4")
-                    addOption("--user-agent", MOBILE_USER_AGENT)
-                    if (item.refererUrl.isNotBlank()) addOption("--referer", item.refererUrl)
-                }
-                YoutubeDL.getInstance().execute(request, processId)
-                val downloaded = outputDir.listFiles()
-                    ?.filter { it.isFile && it.length() > 0L && !it.name.endsWith(".part") }
-                    ?.maxByOrNull { it.lastModified() }
-                    ?: throw IllegalStateException("Engine tidak menghasilkan file media.")
-                val mime = when (downloaded.extension.lowercase()) {
-                    "mp4", "m4v" -> "video/mp4"
-                    "webm" -> "video/webm"
-                    "mkv" -> "video/x-matroska"
-                    else -> throw IllegalStateException("Format hasil ${downloaded.extension} tidak didukung.")
-                }
-                val uri = downloaded.inputStream().use { input ->
-                    MediaStoreSaver.saveStream(context, downloaded.name, mime, input)
-                } ?: throw IllegalStateException("Gagal menyimpan media ke Download/IO-Tools.")
-                downloaded.delete()
-                uri
-            }
-            outputDir.deleteRecursively()
-            withContext(Dispatchers.Main) {
-                result.onSuccess {
-                    Toast.makeText(context, "Unduhan stream selesai.", Toast.LENGTH_LONG).show()
-                }.onFailure {
-                    Toast.makeText(context, "Unduhan stream gagal: ${it.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        Toast.makeText(
+            context,
+            "Unduhan HLS/DASH sementara dinonaktifkan karena engine yt-dlp/FFmpeg telah dilepas.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 }
