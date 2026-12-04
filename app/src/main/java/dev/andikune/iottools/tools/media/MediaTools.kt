@@ -142,7 +142,7 @@ fun MediaTools() {
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pilih")
+                        CyberActionButtonLabel("Pilih")
                     }
                 }
             }
