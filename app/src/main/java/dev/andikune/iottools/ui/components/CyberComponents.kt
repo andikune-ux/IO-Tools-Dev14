@@ -151,7 +151,7 @@ private val ActionButtonFont = FontFamily(
  * The gradient is scoped to the word span, never to individual letters.
  */
 @Composable
-private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
+fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
     val seed = text.hashCode() and Int.MAX_VALUE
     val styled = buildAnnotatedString {
         val words = Regex("\\S+").findAll(text).toList()
@@ -219,7 +219,7 @@ fun CyberButton(
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         modifier = modifier.height(50.dp).fillMaxWidth()
     ) {
-        ActionButtonLabel(text = text, enabled = enabled, bold = true)
+        CyberActionButtonLabel(text = text, enabled = enabled)
     }
 }
 
@@ -280,7 +280,7 @@ fun CyberSecondaryButton(
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         modifier = modifier.height(46.dp).fillMaxWidth()
     ) {
-        ActionButtonLabel(text = text, enabled = true, bold = false)
+        CyberActionButtonLabel(text = text)
     }
 }
 
