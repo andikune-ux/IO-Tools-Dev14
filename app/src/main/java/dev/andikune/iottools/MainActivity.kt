@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
         enableEdgeToEdge()
+        applyImmersiveStatusBar()
         setContent {
             IDToolsTheme {
                 MainAppScreen()
@@ -84,6 +85,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveStatusBar()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveStatusBar() {
+        window.decorView.systemUiVisibility = (
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+    }
 }
 
 enum class MainNavigationTab(val label: String, val icon: ImageVector) {
@@ -129,7 +144,7 @@ fun MainAppScreen() {
             .fillMaxSize()
             .background(SlateCanvas),
         containerColor = SlateCanvas,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             ModernAppTopBar(
                 currentTab = currentTab,
