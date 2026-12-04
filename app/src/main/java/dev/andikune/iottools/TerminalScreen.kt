@@ -243,7 +243,7 @@ fun TerminalScreen() {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 colors = ButtonDefaults.buttonColors()
             ) {
-                Text("RUN", fontSize = 11.sp)
+                CyberActionButtonLabel("RUN")
             }
             Button(
                 onClick = {
@@ -261,7 +261,7 @@ fun TerminalScreen() {
                     disabledContainerColor = Color(0xFF39434D)
                 )
             ) {
-                Text("STOP", fontSize = 11.sp)
+                CyberActionButtonLabel("STOP")
             }
         }
         Text(
