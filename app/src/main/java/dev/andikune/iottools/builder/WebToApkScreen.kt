@@ -753,7 +753,7 @@ fun WebToApkScreen() {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("BAGIKAN / SIMPAN PROJECT ZIP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                CyberActionButtonLabel("BAGIKAN / SIMPAN PROJECT ZIP")
                                 Text("Buka di Android Studio atau kirim ke PC/Termux/CI", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.92f))
                             }
                         }
