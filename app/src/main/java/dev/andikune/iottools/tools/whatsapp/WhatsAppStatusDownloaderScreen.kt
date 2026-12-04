@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,7 +74,13 @@ fun WhatsAppStatusDownloaderScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("wa_status_downloader", 0) }
-    var variant by remember { mutableStateOf(WaVariant.PERSONAL) }
+    var variant by rememberSaveable {
+        mutableStateOf(
+            prefs.getString("wa_status_selected_variant", WaVariant.PERSONAL.name)
+                ?.let { saved -> runCatching { WaVariant.valueOf(saved) }.getOrDefault(WaVariant.PERSONAL) }
+                ?: WaVariant.PERSONAL
+        )
+    }
     var mediaFolder by remember(variant) {
         mutableStateOf(prefs.getString(variant.preferenceKey, null)?.let(Uri::parse)?.takeUnless { saved ->
             if (isDirectStatusesTree(saved)) {
@@ -123,13 +130,45 @@ fun WhatsAppStatusDownloaderScreen() {
             if (pickedFolder?.name == ".Statuses" || isDirectStatusesTree(uri)) {
                 message = "Folder .Statuses tidak dipilih langsung. Pilih folder Media WhatsApp agar pembacaan Story kompatibel."
             } else {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val permissionSaved = runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }.isSuccess
+                if (permissionSaved) {
+                    mediaFolder = uri
+                    prefs.edit().putString(variant.preferenceKey, uri.toString()).apply()
+                    loadStatuses(uri)
+                } else {
+                    message = "Izin akses folder tidak berhasil disimpan. Pilih folder Media WhatsApp sekali lagi."
                 }
-                mediaFolder = uri
-                prefs.edit().putString(variant.preferenceKey, uri.toString()).apply()
-                loadStatuses(uri)
             }
+        } else {
+            message = "Pemilihan folder dibatalkan. Gunakan tombol Pilih folder Media untuk mencoba lagi."
+        }
+    }
+
+    LaunchedEffect(variant) {
+        val savedUri = prefs.getString(variant.preferenceKey, null)?.let(Uri::parse)
+        val hasPersistedPermission = savedUri != null &&
+            !isDirectStatusesTree(savedUri) &&
+            context.contentResolver.persistedUriPermissions.any { permission ->
+                permission.uri == savedUri && permission.isReadPermission
+            }
+
+        if (hasPersistedPermission && savedUri != null) {
+            mediaFolder = savedUri
+            loadStatuses(savedUri)
+        } else {
+            if (savedUri != null) {
+                prefs.edit().remove(variant.preferenceKey).apply()
+            }
+            mediaFolder = null
+            statuses = emptyList()
+            selected = emptySet()
+            message = "Membuka folder Media ${variant.label}. Pilih folder tersebut untuk menyimpan izin akses."
+            folderPicker.launch(defaultMediaTreeUri(variant))
         }
     }
 
@@ -142,11 +181,12 @@ fun WhatsAppStatusDownloaderScreen() {
                     selected = variant == item,
                     onClick = {
                         variant = item
+                        prefs.edit().putString("wa_status_selected_variant", item.name).apply()
                         mediaFolder = prefs.getString(item.preferenceKey, null)?.let(Uri::parse)
                         statuses = emptyList()
                         selected = emptySet()
                         preview = null
-                        message = "Pilih folder Media ${item.label}. Aplikasi akan mencari .Statuses di dalamnya."
+                        message = "Membuka folder Media ${item.label}."
                     },
                     shape = SegmentedButtonDefaults.itemShape(index, WaVariant.values().size)
                 ) { Text(item.label) }
