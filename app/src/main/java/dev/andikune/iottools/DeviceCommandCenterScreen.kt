@@ -348,7 +348,7 @@ fun DeviceCommandCenterScreen() {
                         if (isCheckingUpdate) {
                             CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.Update, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Cek Update", fontSize = 12.sp)
                         }
