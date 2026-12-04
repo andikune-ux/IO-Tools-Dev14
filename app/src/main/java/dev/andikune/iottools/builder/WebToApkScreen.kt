@@ -782,7 +782,7 @@ fun WebToApkScreen() {
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, tint = PrimaryIndigoLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Buka Browser", color = PrimaryIndigoLight, style = MaterialTheme.typography.labelMedium)
+                                CyberActionButtonLabel("Buka Browser")
                             }
                         }
 
