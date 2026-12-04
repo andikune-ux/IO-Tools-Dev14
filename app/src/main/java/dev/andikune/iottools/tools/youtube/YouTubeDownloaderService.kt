@@ -319,9 +319,7 @@ object YouTubeDownloaderService {
                                 context, safeTitle + ".mp4", "video/mp4"
                             ) ?: throw IllegalStateException("Tidak dapat membuat file MP4 di MediaStore.")
                             try {
-                                muxTemp.inputStream().use { input ->
-                                    pending.output.use { output -> input.copyTo(output) }
-                                }
+                                muxTemp.inputStream().use { input -> input.copyTo(pending.output) }
                                 pending.commit()
                                 pending.uri
                             } catch (error: Throwable) {
