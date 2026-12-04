@@ -143,13 +143,19 @@ object YouTubeDownloaderService {
             val formats = buildList {
                 // Progressive streams contain both video and audio; no fixed resolution cap.
                 info.videoStreams
-                    .filter { it.isUrl && it.url.startsWith("https://") }
-                    .forEach { add(videoFormat(it, duration)) }
+                    .mapNotNull { stream ->
+                        stream.url?.takeIf { it.startsWith("https://") }
+                            ?.let { videoFormat(stream, duration, it) }
+                    }
+                    .forEach { add(it) }
 
                 // Audio remains in its original container; no MP3 conversion.
                 info.audioStreams
-                    .filter { it.isUrl && it.url.startsWith("https://") }
-                    .forEach { add(audioFormat(it, duration)) }
+                    .mapNotNull { stream ->
+                        stream.url?.takeIf { it.startsWith("https://") }
+                            ?.let { audioFormat(stream, duration, it) }
+                    }
+                    .forEach { add(it) }
             }.distinctBy { it.formatId }
                 .sortedWith(
                     compareBy<YouTubeVideoFormat> { it.isAudioOnly }
@@ -173,25 +179,25 @@ object YouTubeDownloaderService {
         }
     }
 
-    private fun videoFormat(stream: VideoStream, durationSeconds: Long): YouTubeVideoFormat {
+    private fun videoFormat(stream: VideoStream, durationSeconds: Long, directUrl: String): YouTubeVideoFormat {
         val mediaFormat = stream.format
         val extension = mediaFormat?.suffix?.ifBlank { "mp4" } ?: "mp4"
         val mimeType = mediaFormat?.mimeType?.ifBlank { "video/mp4" } ?: "video/mp4"
         val resolution = stream.resolution.ifBlank { "Video" }
         return YouTubeVideoFormat(
-            formatId = stream.id,
+            formatId = stream.id ?: directUrl,
             label = (mediaFormat?.name ?: extension.uppercase()) + " • " + resolution,
             resolution = resolution,
             ext = extension,
             isAudioOnly = false,
             hasAudio = true,
             approximateSize = estimateSize(stream.bitrate, durationSeconds),
-            directUrl = stream.url,
+            directUrl = directUrl,
             mimeType = mimeType
         )
     }
 
-    private fun audioFormat(stream: AudioStream, durationSeconds: Long): YouTubeVideoFormat {
+    private fun audioFormat(stream: AudioStream, durationSeconds: Long, directUrl: String): YouTubeVideoFormat {
         val mediaFormat = stream.format
         val extension = mediaFormat?.suffix?.ifBlank { "m4a" } ?: "m4a"
         val mimeType = mediaFormat?.mimeType?.ifBlank { "audio/mp4" } ?: "audio/mp4"
