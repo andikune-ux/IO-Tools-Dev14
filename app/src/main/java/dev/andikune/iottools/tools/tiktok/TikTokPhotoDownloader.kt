@@ -231,8 +231,9 @@ object TikTokPhotoDownloader {
                     }
                 }
                 val output = File(workDir, "TikTok_${post.id}_slideshow.mp4")
-                TikTokSlideshowEncoder.encode(imageFiles, output, musicFile)
+                val audioIncluded = TikTokSlideshowEncoder.encode(imageFiles, output, musicFile)
                 check(output.exists() && output.length() > 0L) { "Encoder tidak menghasilkan MP4." }
+                audioIncluded
                 val pending = MediaStoreSaver.beginVideoOutput(context, "TikTok_${post.id}_slideshow.mp4", "video/mp4")
                     ?: error("Tidak dapat membuat file MP4 di Galeri.")
                 try {
@@ -249,7 +250,7 @@ object TikTokPhotoDownloader {
                 val message = when {
                     result.isFailure -> "Gagal membuat slideshow: ${result.exceptionOrNull()?.message}"
                     result.getOrNull() == true -> "Slideshow MP4 dengan audio asli berhasil disimpan ke Galeri."
-                    else -> "Slideshow MP4 berhasil disimpan. Audio asli tidak tersedia atau formatnya tidak didukung perangkat; video dibuat tanpa suara."
+                    else -> "Slideshow MP4 tersimpan tanpa audio. Audio sumber tidak tersedia atau formatnya belum didukung."
                 }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
