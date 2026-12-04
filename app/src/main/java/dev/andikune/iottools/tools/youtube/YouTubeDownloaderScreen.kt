@@ -519,7 +519,7 @@ fun YouTubeDownloaderScreen() {
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Unduh", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            CyberActionButtonLabel("Unduh")
                         }
                     }
                 }
