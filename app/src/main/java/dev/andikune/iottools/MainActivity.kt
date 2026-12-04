@@ -81,7 +81,6 @@ class MainActivity : ComponentActivity() {
         ) {
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
-        CrashLogManager.install(applicationContext)
         val pendingCrashLog = CrashLogManager.readPending(applicationContext)
         enableEdgeToEdge()
         applyImmersiveStatusBar()
