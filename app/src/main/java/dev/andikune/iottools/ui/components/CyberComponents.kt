@@ -143,7 +143,7 @@ private val ActionWordPalette = listOf(
 )
 
 private val ActionButtonFont = FontFamily(
-    Font(R.font.fredoka, weight = FontWeight.Bold)
+    Font(R.font.titan_one, weight = FontWeight.Bold)
 )
 
 /**
@@ -170,7 +170,7 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
                 SpanStyle(
                     brush = if (enabled) wordBrush else Brush.horizontalGradient(listOf(TextMuted, TextMuted)),
                     fontFamily = ActionButtonFont,
-                    fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
+                    fontWeight = FontWeight.Normal
                 )
             ) {
                 append(match.value)
@@ -182,7 +182,7 @@ private fun ActionButtonLabel(text: String, enabled: Boolean, bold: Boolean) {
     Text(
         text = styled,
         style = MaterialTheme.typography.labelLarge.copy(fontFamily = ActionButtonFont),
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+        fontWeight = FontWeight.Normal,
         letterSpacing = 0.1.sp
     )
 }
