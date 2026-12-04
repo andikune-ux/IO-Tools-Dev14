@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.andikune.iottools.MainActivity
@@ -21,6 +22,7 @@ class DownloadService : Service() {
     private var activeTasks = 0
     private var currentTitle = "Unduhan IO Tools"
     private var currentMessage = "Menyiapkan unduhan..."
+    private var downloadWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +33,7 @@ class DownloadService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 activeTasks += 1
+                acquireDownloadWakeLock()
                 currentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Unduhan IO Tools" }
                 currentMessage = "Unduhan berjalan di latar belakang"
                 startForeground(NOTIFICATION_ID, buildNotification(currentTitle, currentMessage, null))
@@ -47,6 +50,7 @@ class DownloadService : Service() {
             ACTION_STOP -> {
                 activeTasks = (activeTasks - 1).coerceAtLeast(0)
                 if (activeTasks == 0) {
+                    releaseDownloadWakeLock()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelfResult(startId)
                 }
@@ -56,6 +60,30 @@ class DownloadService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        releaseDownloadWakeLock()
+        super.onDestroy()
+    }
+
+    private fun acquireDownloadWakeLock() {
+        if (downloadWakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java)
+        downloadWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "IO-Tools:DownloadService"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseDownloadWakeLock() {
+        downloadWakeLock?.let { lock ->
+            if (lock.isHeld) lock.release()
+        }
+        downloadWakeLock = null
+    }
 
     private fun buildNotification(title: String, message: String, progress: Int?): Notification {
         val openIntent = PendingIntent.getActivity(
