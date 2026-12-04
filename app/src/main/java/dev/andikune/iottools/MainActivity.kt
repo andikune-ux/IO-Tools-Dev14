@@ -2,6 +2,8 @@ package dev.andikune.iottools
 
 import android.Manifest
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -79,11 +81,13 @@ class MainActivity : ComponentActivity() {
         ) {
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+        CrashLogManager.install(applicationContext)
+        val pendingCrashLog = CrashLogManager.readPending(applicationContext)
         enableEdgeToEdge()
         applyImmersiveStatusBar()
         setContent {
             IDToolsTheme {
-                MainAppScreen()
+                MainAppScreen(initialCrashLog = pendingCrashLog)
             }
         }
     }
@@ -129,8 +133,9 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
 }
 
 @Composable
-fun MainAppScreen() {
+fun MainAppScreen(initialCrashLog: String? = null) {
     val context = LocalContext.current
+    var crashLog by remember { mutableStateOf(initialCrashLog) }
     var currentTab by rememberSaveable { mutableStateOf(MainNavigationTab.DASHBOARD) }
     var selectedCategory by rememberSaveable { mutableStateOf<ToolCategory?>(null) }
     val navigationStateHolder = rememberSaveableStateHolder()
@@ -232,6 +237,43 @@ fun MainAppScreen() {
         SelectionContainer { appContent() }
     } else {
         appContent()
+    }
+
+    if (crashLog != null) {
+        AlertDialog(
+            onDismissRequest = { crashLog = null },
+            title = { Text("Log Crash Terdeteksi") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Aplikasi sebelumnya berhenti secara tidak normal. Log crash:")
+                    SelectionContainer {
+                        Text(
+                            text = crashLog.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 12,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Log crash iD-Tools", crashLog.orEmpty()))
+                    Toast.makeText(context, "Log crash disalin", Toast.LENGTH_SHORT).show()
+                }) { Text("Salin") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        CrashLogManager.delete(context)
+                        crashLog = null
+                        Toast.makeText(context, "Log crash dihapus", Toast.LENGTH_SHORT).show()
+                    }) { Text("Hapus") }
+                    TextButton(onClick = { crashLog = null }) { Text("Kembali") }
+                }
+            }
+        )
     }
 
     if (showDeveloperSettings) {
