@@ -15,7 +15,8 @@ internal data class UpdateCheckResult(
 
 internal object UpdateChecker {
     private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/releases/latest"
-    private const val RELEASE_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/download/"
+    private const val RELEASE_PAGE_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/tag/"
+    private const val RELEASE_ASSET_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/download/"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -77,12 +78,12 @@ internal object UpdateChecker {
     private fun isTrustedReleasePage(raw: String): Boolean =
         runCatching { java.net.URL(raw) }.getOrNull()?.let { url ->
             url.protocol == "https" && url.host.equals("github.com", true) &&
-                url.path.startsWith(RELEASE_PATH_PREFIX)
+                url.path.startsWith(RELEASE_PAGE_PATH_PREFIX)
         } == true
 
     private fun isTrustedApkUrl(raw: String): Boolean =
         runCatching { java.net.URL(raw) }.getOrNull()?.let { url ->
             url.protocol == "https" && url.host.equals("github.com", true) &&
-                url.path.startsWith(RELEASE_PATH_PREFIX)
+                url.path.startsWith(RELEASE_ASSET_PATH_PREFIX)
         } == true
 }
