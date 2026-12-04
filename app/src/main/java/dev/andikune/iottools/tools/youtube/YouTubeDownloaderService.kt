@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.widget.Toast
 import dev.andikune.iottools.tools.common.MediaStoreSaver
+import dev.andikune.iottools.tools.common.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -303,6 +304,13 @@ object YouTubeDownloaderService {
         val processId = UUID.randomUUID().toString()
         if (!activeProcessId.compareAndSet(null, processId)) return null
         val safeTitle = MediaStoreSaver.sanitizeFileName(videoTitle, "YouTube_" + videoId)
+        try {
+            DownloadService.start(context, "YouTube: $safeTitle")
+        } catch (error: Exception) {
+            activeProcessId.compareAndSet(processId, null)
+            Toast.makeText(context, "Layanan unduhan latar belakang gagal dimulai: ${error.message}", Toast.LENGTH_LONG).show()
+            return null
+        }
         onStarted(processId)
 
         if (format.audioDirectUrl != null) {
@@ -320,6 +328,7 @@ object YouTubeDownloaderService {
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
+                                    DownloadService.update(context, "YouTube: $safeTitle", message, progress.takeIf { it >= 0f }?.toInt())
                                 }
                             }
                             downloadToFile(freshAudioUrl, audioTemp, processId, "Audio", "audio/mp4") { progress, eta, message ->
@@ -330,6 +339,7 @@ object YouTubeDownloaderService {
                             }
                             withContext(Dispatchers.Main.immediate) {
                                 onProgressMessage("Menggabungkan video dan audio...")
+                                DownloadService.update(context, "YouTube: $safeTitle", "Menggabungkan video dan audio...", 95)
                                 onProgress(95f, -1L)
                             }
                             muxVideoAudio(videoTemp, audioTemp, muxTemp)
@@ -357,7 +367,8 @@ object YouTubeDownloaderService {
                 activeMuxJob.set(null)
                 activeMuxCall.set(null)
                 activeProcessId.compareAndSet(processId, null)
-                onFinished(processId, outcome)
+                DownloadService.finish(context)
+            onFinished(processId, outcome)
             }
             activeMuxJob.set(muxJob)
             muxJob.start()

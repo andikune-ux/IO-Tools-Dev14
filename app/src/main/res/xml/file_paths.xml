@@ -2,5 +2,6 @@
 <paths>
     <cache-path name="shared_cache" path="shared/" />
     <external-path name="legacy_downloads" path="Download/IO-Tools/" />
+    <external-path name="update_apk_folder" path="IO Tools/Pembaruan Aplikasi/" />
     <external-files-path name="app_external_downloads" path="Download/IO-Tools/" />
 </paths>

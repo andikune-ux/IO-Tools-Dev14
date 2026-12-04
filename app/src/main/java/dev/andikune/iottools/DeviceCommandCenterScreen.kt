@@ -2,7 +2,6 @@ package dev.andikune.iottools
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.app.DownloadManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -81,17 +80,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import dev.andikune.iottools.tools.common.DownloadService
+import dev.andikune.iottools.tools.common.StorageAccess
 import java.net.NetworkInterface
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 private val DashboardCard = Color(0xFF121D2D)
 private val DashboardBorder = Color(0xFF263B55)
@@ -155,9 +160,14 @@ fun DeviceCommandCenterScreen() {
     var showUpdateDialog by remember { mutableStateOf(false) }
     var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var updateCheckError by remember { mutableStateOf<String?>(null) }
-    var downloadId by remember { mutableStateOf<Long?>(null) }
-    var downloadProgress by remember { mutableStateOf(0) }
-    var downloadedApk by remember { mutableStateOf<File?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateDownloadBytes by remember { mutableStateOf(0L) }
+    var updateDownloadTotal by remember { mutableStateOf(-1L) }
+    var updateDownloadSpeed by remember { mutableStateOf(0L) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+    var downloadedApkUri by remember { mutableStateOf<Uri?>(null) }
+    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+    val activeUpdateCall = remember { AtomicReference<Call?>(null) }
     val updatePrefs = remember { context.getSharedPreferences("idtools_update_prefs", Context.MODE_PRIVATE) }
 
     suspend fun checkForUpdates(showResult: Boolean = true) {
@@ -181,33 +191,73 @@ fun DeviceCommandCenterScreen() {
     fun beginUpdateDownload() {
         val result = updateCheckResult ?: return
         val url = result.apkDownloadUrl ?: return
+        if (!StorageAccess.hasDirectFileAccess(context)) {
+            StorageAccess.requestDirectFileAccess(context)
+            updateCheckError = "Izin penyimpanan diperlukan. Aktifkan izin tersebut, lalu tekan Unduh APK lagi."
+            return
+        }
+        val version = result.latestVersion
+        isDownloadingUpdate = true
+        updateDownloadBytes = 0L
+        updateDownloadTotal = -1L
+        updateDownloadSpeed = 0L
+        downloadedApkFile = null
+        downloadedApkUri = null
+        updateCheckError = null
         try {
-            val version = result.latestVersion.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle("Update iD-Tools Dev14")
-                .setDescription("Mengunduh versi ${result.latestVersion}")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "IO-Tools/IDTools_${version}.apk")
-            downloadProgress = 0
-            downloadedApk = null
-            downloadId = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            DownloadService.start(context, "Pembaruan iD-Tools Dev14")
         } catch (e: Exception) {
-            updateCheckError = "Gagal memulai unduhan: ${e.message ?: "kesalahan tidak diketahui"}"
+            isDownloadingUpdate = false
+            updateCheckError = "Layanan unduhan tidak dapat dimulai: ${e.message ?: "kesalahan tidak diketahui"}"
+            return
+        }
+        updateDownloadJob = scope.launch {
+            try {
+                val saved = UpdateApkDownloader.download(
+                    context = context,
+                    url = url,
+                    version = version,
+                    onCallCreated = { activeUpdateCall.set(it) }
+                ) { progress ->
+                    updateDownloadBytes = progress.downloadedBytes
+                    updateDownloadTotal = progress.totalBytes
+                    updateDownloadSpeed = progress.bytesPerSecond
+                    val message = if (progress.totalBytes > 0L) {
+                        "Mengunduh APK: ${formatUpdateBytes(progress.downloadedBytes)} / ${formatUpdateBytes(progress.totalBytes)}"
+                    } else {
+                        "Mengunduh APK: ${formatUpdateBytes(progress.downloadedBytes)}"
+                    }
+                    val percent = if (progress.totalBytes > 0L) {
+                        ((progress.downloadedBytes * 100L) / progress.totalBytes).toInt().coerceIn(0, 100)
+                    } else null
+                    DownloadService.update(context, "Pembaruan iD-Tools Dev14", message, percent)
+                }
+                downloadedApkFile = saved.file
+                downloadedApkUri = saved.uri
+                Toast.makeText(context, "APK tersimpan di ${saved.displayPath}", Toast.LENGTH_LONG).show()
+            } catch (cancelled: CancellationException) {
+                updateCheckError = "Unduhan APK dibatalkan."
+            } catch (e: Exception) {
+                updateCheckError = "Gagal mengunduh APK: ${e.message ?: "kesalahan tidak diketahui"}"
+            } finally {
+                activeUpdateCall.set(null)
+                isDownloadingUpdate = false
+                updateDownloadJob = null
+                DownloadService.finish(context)
+            }
         }
     }
 
     fun installDownloadedUpdate() {
-        val apk = downloadedApk ?: return
+        val uri = downloadedApkFile?.let {
+            FileProvider.getUriForFile(context, "${context.packageName}.provider", it)
+        } ?: downloadedApkUri ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 Toast.makeText(context, "Aktifkan izin instalasi dari sumber ini, lalu tekan Pasang lagi.", Toast.LENGTH_LONG).show()
                 return
             }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", apk)
             context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             Toast.makeText(context, "Tidak dapat membuka pemasang Android: ${e.message ?: "kesalahan"}", Toast.LENGTH_LONG).show()
@@ -231,35 +281,7 @@ fun DeviceCommandCenterScreen() {
             checkForUpdates(showResult = false)
         }
     }
-    LaunchedEffect(downloadId) {
-        val id = downloadId ?: return@LaunchedEffect
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        while (downloadId == id) {
-            val cursor = manager.query(DownloadManager.Query().setFilterById(id))
-            try {
-                if (cursor != null && cursor.moveToFirst()) {
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    val bytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                    val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    if (total > 0) downloadProgress = ((bytes * 100L) / total).toInt().coerceIn(0, 100)
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        val version = updateCheckResult?.latestVersion.orEmpty().replace("[^a-zA-Z0-9._-]".toRegex(), "_")
-                        downloadedApk = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "IO-Tools/IDTools_${version}.apk").takeIf { it.isFile && it.length() > 0 }
-                        if (downloadedApk == null) updateCheckError = "Unduhan selesai, tetapi file APK tidak ditemukan."
-                        downloadId = null
-                    } else if (status == DownloadManager.STATUS_FAILED) {
-                        updateCheckError = "Unduhan gagal. Periksa koneksi lalu coba lagi."
-                        downloadId = null
-                    }
-                } else {
-                    updateCheckError = "Status unduhan tidak ditemukan."
-                    downloadId = null
-                }
-            } finally { cursor?.close() }
-            if (downloadId == id) delay(700)
-        }
-    }
-    LaunchedEffect(Unit) {
+poll    LaunchedEffect(Unit) {
         while (true) {
             currentTime = System.currentTimeMillis()
             snapshot = readDeviceSnapshot(context)
@@ -444,7 +466,7 @@ fun DeviceCommandCenterScreen() {
     if (showUpdateDialog) {
         val result = updateCheckResult
         AlertDialog(
-            onDismissRequest = { if (downloadId == null) showUpdateDialog = false },
+            onDismissRequest = { if (!isDownloadingUpdate) showUpdateDialog = false },
             title = { Text(if (updateCheckError != null) "Update iD-Tools" else if (result?.updateAvailable == true) "Update tersedia" else "Aplikasi sudah terbaru") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -478,26 +500,37 @@ fun DeviceCommandCenterScreen() {
                             }
                         }
                     }
-                    if (downloadId != null) {
-                        Text("Mengunduh APK… $downloadProgress%")
-                        LinearProgressIndicator(progress = { downloadProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                    if (isDownloadingUpdate) {
+                        val totalLabel = if (updateDownloadTotal > 0L) formatUpdateBytes(updateDownloadTotal) else "ukuran belum diketahui"
+                        Text("Mengunduh APK: ${formatUpdateBytes(updateDownloadBytes)} / $totalLabel")
+                        Text("Kecepatan: ${formatUpdateSpeed(updateDownloadSpeed)}", color = Color(0xFF9BAEC3), fontSize = 12.sp)
+                        if (updateDownloadTotal > 0L) {
+                            LinearProgressIndicator(
+                                progress = { (updateDownloadBytes.toFloat() / updateDownloadTotal).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                    if (downloadedApk != null) Text("APK selesai diunduh dan siap dipasang.")
+                    if (downloadedApkUri != null) {
+                        Text("APK selesai diunduh dan siap dipasang.")
+                        Text("Lokasi: Penyimpanan Internal/IO Tools/Pembaruan Aplikasi", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                    }
                 }
             },
             confirmButton = {
-                TextButton(enabled = result?.updateAvailable == true && downloadId == null, onClick = {
-                    if (downloadedApk != null) installDownloadedUpdate() else beginUpdateDownload()
-                }) { Text(if (downloadedApk != null) "Pasang" else if (downloadId != null) "Mengunduh…" else "Unduh APK") }
+                TextButton(enabled = result?.updateAvailable == true && !isDownloadingUpdate, onClick = {
+                    if (downloadedApkUri != null) installDownloadedUpdate() else beginUpdateDownload()
+                }) { Text(if (downloadedApkUri != null) "Pasang" else if (isDownloadingUpdate) "Mengunduh…" else "Unduh APK") }
             },
             dismissButton = {
                 if (result?.updateAvailable == true) {
                     Row {
-                        if (downloadId != null) {
+                        if (isDownloadingUpdate) {
                             TextButton(onClick = {
-                                downloadId?.let { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(it) }
-                                downloadId = null
-                                downloadProgress = 0
+                                activeUpdateCall.getAndSet(null)?.cancel()
+                                updateDownloadJob?.cancel()
                             }) { Text("Batalkan") }
                         } else {
                             TextButton(onClick = {

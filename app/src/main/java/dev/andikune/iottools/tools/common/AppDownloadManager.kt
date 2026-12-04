@@ -7,6 +7,7 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
+import dev.andikune.iottools.tools.common.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,13 +250,33 @@ object AppDownloadManager {
             errorMessage = null
         )
 
+        try {
+            DownloadService.start(context, title)
+        } catch (error: Exception) {
+            _downloadState.value = _downloadState.value.copy(
+                isDownloading = false,
+                status = DownloadStatus.ERROR,
+                indeterminate = false,
+                statusMessage = "Layanan unduhan gagal dimulai.",
+                errorMessage = error.message ?: "Tidak dapat menjalankan layanan unduhan latar belakang."
+            )
+            return
+        }
+
         val job = CoroutineScope(Dispatchers.IO).launch {
             var pending: MediaStoreSaver.PendingOutput? = null
             var currentCall: Call? = null
 
             fun publish(transform: (AppDownloadState) -> AppDownloadState) {
                 if (activeDownloadId == downloadId) {
-                    _downloadState.value = transform(_downloadState.value)
+                    val next = transform(_downloadState.value)
+                    _downloadState.value = next
+                    DownloadService.update(
+                        context,
+                        next.title,
+                        next.statusMessage.ifBlank { "Unduhan berjalan di latar belakang" },
+                        if (next.indeterminate) null else next.progressPercent
+                    )
                 }
             }
 
@@ -465,6 +486,7 @@ object AppDownloadManager {
                 }
             } finally {
                 if (activeCall === currentCall) activeCall = null
+                DownloadService.finish(context)
             }
         }
         synchronized(downloadLock) {
