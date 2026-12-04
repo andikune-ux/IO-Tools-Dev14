@@ -3,6 +3,7 @@ package dev.andikune.iottools.tools.tiktok
 import android.content.Context
 import android.widget.Toast
 import dev.andikune.iottools.tools.common.MediaStoreSaver
+import dev.andikune.iottools.tools.common.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -164,37 +165,55 @@ object TikTokPhotoDownloader {
 
     fun downloadOne(context: Context, post: TikTokPhotoPost, index: Int) {
         val url = post.images.getOrNull(index) ?: return
+        if (!startBackgroundDownload(context, "TikTok: Foto ${index + 1}")) return
         CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context,
-                    if (result.isSuccess) "Foto ${index + 1} tersimpan di Galeri."
-                    else "Gagal mengunduh foto: ${result.exceptionOrNull()?.message}",
-                    Toast.LENGTH_LONG).show()
+            try {
+                val result = runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context,
+                        if (result.isSuccess) "Foto ${index + 1} tersimpan di Galeri."
+                        else "Gagal mengunduh foto: ${result.exceptionOrNull()?.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                DownloadService.finish(context)
             }
         }
     }
 
     fun downloadAll(context: Context, post: TikTokPhotoPost) {
+        if (!startBackgroundDownload(context, "TikTok: Mengunduh ${post.images.size} foto")) return
         CoroutineScope(Dispatchers.IO).launch {
-            var saved = 0
-            val failures = mutableListOf<Int>()
-            post.images.forEachIndexed { index, url ->
-                if (runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }.isSuccess) {
-                    saved++
-                } else {
-                    failures += index + 1
+            try {
+                var saved = 0
+                val failures = mutableListOf<Int>()
+                post.images.forEachIndexed { index, url ->
+                    DownloadService.update(
+                        context,
+                        "TikTok: Mengunduh foto",
+                        "Foto ${index + 1} dari ${post.images.size}",
+                        ((index * 100) / post.images.size.coerceAtLeast(1))
+                    )
+                    if (runCatching { saveImage(context, url, "TikTok_${post.id}_${index + 1}") }.isSuccess) {
+                        saved++
+                    } else {
+                        failures += index + 1
+                    }
                 }
-            }
-            withContext(Dispatchers.Main) {
-                val detail = if (failures.isEmpty()) "" else " (gagal: ${failures.joinToString()})"
-                Toast.makeText(context, "$saved dari ${post.images.size} foto berhasil disimpan ke Galeri.$detail", Toast.LENGTH_LONG).show()
+                withContext(Dispatchers.Main) {
+                    val detail = if (failures.isEmpty()) "" else " (gagal: ${failures.joinToString()})"
+                    Toast.makeText(context, "$saved dari ${post.images.size} foto berhasil disimpan ke Galeri.$detail", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                DownloadService.finish(context)
             }
         }
     }
 
     fun createSlideshowVideo(context: Context, post: TikTokPhotoPost) {
+        if (!startBackgroundDownload(context, "TikTok: Membuat slideshow")) return
         CoroutineScope(Dispatchers.IO).launch {
+            try {
             val workDir = File(context.cacheDir, "tiktok-slideshow-${post.id}").apply {
                 deleteRecursively()
                 mkdirs()
@@ -203,6 +222,7 @@ object TikTokPhotoDownloader {
                 check(workDir.isDirectory) { "Folder sementara tidak dapat dibuat." }
                 val imageFiles = mutableListOf<File>()
                 post.images.forEachIndexed { index, url ->
+                    DownloadService.update(context, "TikTok: Menyiapkan slideshow", "Mengunduh foto ${index + 1} dari ${post.images.size}", ((index * 70) / post.images.size.coerceAtLeast(1)))
                     check(TikTokDownloaderService.isAllowedMediaUrl(url)) { "URL foto tidak valid." }
                     val file = File(workDir, "slide_${index.toString().padStart(3, '0')}.img")
                     client.newCall(Request.Builder().url(url).header(
@@ -230,6 +250,7 @@ object TikTokPhotoDownloader {
                         }.getOrNull()
                     }
                 }
+                DownloadService.update(context, "TikTok: Membuat slideshow", "Menggabungkan foto dan audio", 80)
                 val output = File(workDir, "TikTok_${post.id}_slideshow.mp4")
                 val audioIncluded = TikTokSlideshowEncoder.encode(imageFiles, output, musicFile)
                 check(output.exists() && output.length() > 0L) { "Encoder tidak menghasilkan MP4." }
@@ -254,7 +275,18 @@ object TikTokPhotoDownloader {
                 }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
+            } finally {
+                DownloadService.finish(context)
+            }
         }
+    }
+
+    private fun startBackgroundDownload(context: Context, title: String): Boolean = try {
+        DownloadService.start(context, title)
+        true
+    } catch (error: Exception) {
+        Toast.makeText(context, "Layanan unduhan latar belakang gagal dimulai: ${error.message}", Toast.LENGTH_LONG).show()
+        false
     }
 
     private fun saveImage(context: Context, url: String, baseName: String) {
