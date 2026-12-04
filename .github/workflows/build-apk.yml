@@ -32,7 +32,21 @@ jobs:
         with:
           gradle-version: "9.3.1"
       - name: Run unit tests
-        run: gradle testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          # Maven Central can temporarily return HTTP 429 while resolving test dependencies.
+          # Retry the full test task with backoff; keep a real test failure fatal.
+          for attempt in 1 2 3 4; do
+            if gradle testDebugUnitTest --no-configuration-cache --stacktrace; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              delay=$((attempt * 30))
+              echo "::warning::Unit tests failed on attempt $attempt; retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          exit 1
 
   build:
     name: Build APK
