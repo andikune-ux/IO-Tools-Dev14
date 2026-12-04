@@ -1,0 +1,88 @@
+package dev.andikune.iottools
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+internal data class UpdateCheckResult(
+    val currentVersion: String,
+    val latestVersion: String,
+    val updateAvailable: Boolean,
+    val releasePageUrl: String,
+    val apkDownloadUrl: String?
+)
+
+internal object UpdateChecker {
+    private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/releases/latest"
+    private const val RELEASE_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/download/"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    fun check(currentVersion: String): UpdateCheckResult {
+        val request = Request.Builder()
+            .url(RELEASE_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("GitHub merespons HTTP ${response.code}.")
+            val body = response.body?.string()?.takeIf { it.length <= 1_000_000 }
+                ?: error("Respons update kosong atau terlalu besar.")
+            val release = JSONObject(body)
+            val tag = release.optString("tag_name").trim()
+            val latest = tag.removePrefix("v").removePrefix("V")
+            if (parseVersion(latest) == null) error("Versi rilis GitHub tidak valid.")
+
+            val releaseUrl = release.optString("html_url")
+            if (!isTrustedReleasePage(releaseUrl)) error("Tautan halaman rilis tidak tepercaya.")
+
+            val available = compareVersions(latest, currentVersion) > 0
+            val apkUrl = if (available) {
+                val assets = release.optJSONArray("assets")
+                val apks = (0 until (assets?.length() ?: 0))
+                    .mapNotNull { assets?.optJSONObject(it) }
+                    .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                if (apks.size != 1) error("Rilis terbaru tidak memiliki tepat satu file APK.")
+                apks.single().optString("browser_download_url")
+                    .takeIf(::isTrustedApkUrl)
+                    ?: error("Tautan APK tidak tepercaya.")
+            } else null
+
+            return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl)
+        }
+    }
+
+    internal fun parseVersion(value: String): List<Int>? {
+        val parts = Regex("\\d+").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+        return parts.takeIf { it.isNotEmpty() && value.any(Char::isDigit) }
+    }
+
+    internal fun compareVersions(first: String, second: String): Int {
+        val a = parseVersion(first) ?: return -1
+        val b = parseVersion(second) ?: return 1
+        for (index in 0 until maxOf(a.size, b.size)) {
+            val left = a.getOrElse(index) { 0 }
+            val right = b.getOrElse(index) { 0 }
+            if (left != right) return left.compareTo(right)
+        }
+        return 0
+    }
+
+    private fun isTrustedReleasePage(raw: String): Boolean =
+        runCatching { java.net.URL(raw) }.getOrNull()?.let { url ->
+            url.protocol == "https" && url.host.equals("github.com", true) &&
+                url.path.startsWith(RELEASE_PATH_PREFIX)
+        } == true
+
+    private fun isTrustedApkUrl(raw: String): Boolean =
+        runCatching { java.net.URL(raw) }.getOrNull()?.let { url ->
+            url.protocol == "https" && url.host.equals("github.com", true) &&
+                url.path.startsWith(RELEASE_PATH_PREFIX)
+        } == true
+}
