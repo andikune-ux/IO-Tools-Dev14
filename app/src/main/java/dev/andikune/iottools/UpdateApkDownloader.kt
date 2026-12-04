@@ -29,7 +29,8 @@ internal data class UpdateApkProgress(
 internal data class UpdateApkDownloadResult(
     val uri: Uri,
     val file: File?,
-    val displayPath: String
+    val displayPath: String,
+    val version: String
 )
 
 internal object UpdateApkDownloader {
@@ -141,7 +142,7 @@ internal object UpdateApkDownloader {
                 check(context.contentResolver.update(uri, completed, null, null) > 0) {
                     "APK gagal dipublikasikan ke penyimpanan."
                 }
-                return UpdateApkDownloadResult(uri, null, "Penyimpanan Internal/IO Tools/Pembaruan Aplikasi/$fileName")
+                return UpdateApkDownloadResult(uri, null, "Penyimpanan Internal/IO Tools/Pembaruan Aplikasi/$fileName", version)
             } catch (error: Throwable) {
                 context.contentResolver.delete(uri, null, null)
                 throw error
@@ -168,7 +169,8 @@ internal object UpdateApkDownloader {
         return UpdateApkDownloadResult(
             Uri.fromFile(target),
             target,
-            "Penyimpanan Internal/IO Tools/Pembaruan Aplikasi/$fileName"
+            "Penyimpanan Internal/IO Tools/Pembaruan Aplikasi/$fileName",
+            version
         )
     }
 
