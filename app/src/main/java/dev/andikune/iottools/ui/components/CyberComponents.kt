@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -175,11 +176,12 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
     }
 
     val seed = text.hashCode() and Int.MAX_VALUE
+    val glowBlurRadius = with(LocalDensity.current) { 1.5.dp.toPx() }
     val styled = buildAnnotatedString {
         val subtleBlackGlow = Shadow(
-            color = Color.Black.copy(alpha = 0.78f),
-            offset = Offset(0f, 0.8f),
-            blurRadius = 1.1f
+            color = Color.Black.copy(alpha = 0.92f),
+            offset = Offset.Zero,
+            blurRadius = glowBlurRadius
         )
         val words = Regex("\\S+").findAll(text).toList()
         var cursor = 0
