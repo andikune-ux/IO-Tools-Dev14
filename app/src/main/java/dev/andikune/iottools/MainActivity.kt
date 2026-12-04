@@ -26,6 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,8 +130,9 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
 @Composable
 fun MainAppScreen() {
     val context = LocalContext.current
-    var currentTab by remember { mutableStateOf(MainNavigationTab.DASHBOARD) }
-    var selectedCategory by remember { mutableStateOf<ToolCategory?>(null) }
+    var currentTab by rememberSaveable { mutableStateOf(MainNavigationTab.DASHBOARD) }
+    var selectedCategory by rememberSaveable { mutableStateOf<ToolCategory?>(null) }
+    val navigationStateHolder = rememberSaveableStateHolder()
 
     BackHandler(enabled = selectedCategory != null || currentTab != MainNavigationTab.DASHBOARD) {
         if (selectedCategory != null) {
@@ -157,7 +160,6 @@ fun MainAppScreen() {
                 currentTab = currentTab,
                 onTabSelected = { tab ->
                     triggerHaptic(context)
-                    selectedCategory = null
                     currentTab = tab
                 }
             )
@@ -169,44 +171,50 @@ fun MainAppScreen() {
                 .padding(innerPadding)
                 .background(SlateCanvas)
         ) {
-            when (currentTab) {
-                MainNavigationTab.DASHBOARD -> {
-                    DeviceCommandCenterScreen()
-                }
+            navigationStateHolder.SaveableStateProvider(key = "navigation-tab-${currentTab.name}") {
+                when (currentTab) {
+                    MainNavigationTab.DASHBOARD -> {
+                        DeviceCommandCenterScreen()
+                    }
 
-                MainNavigationTab.WEB_TO_APK -> {
-                    WebToApkScreen()
-                }
+                    MainNavigationTab.WEB_TO_APK -> {
+                        WebToApkScreen()
+                    }
 
-                MainNavigationTab.ALL_TOOLS -> {
-                    val category = selectedCategory
-                    if (category == null) {
-                        ModernToolsGridScreen(onSelectCategory = { cat ->
-                            triggerHaptic(context)
-                            selectedCategory = cat
-                        })
-                    } else {
-                        when (category) {
-                            ToolCategory.TIKTOK -> TikTokDownloaderScreen()
-                            ToolCategory.WHATSAPP_STATUS -> WhatsAppStatusDownloaderScreen()
-                            ToolCategory.YOUTUBE -> YouTubeDownloaderScreen()
-                            ToolCategory.INSTAGRAM -> InstagramDownloaderScreen()
-                            ToolCategory.TERABOX -> TeraBoxDownloaderScreen()
-                            ToolCategory.UC_SNIFFER -> UcMediaSnifferScreen()
-                            ToolCategory.QR_BARCODE -> QrBarcodeTools()
-                            ToolCategory.IMAGE -> ImageTools()
-                            ToolCategory.PDF -> PdfTools()
-                            ToolCategory.DATA_HASH -> DataHashTools()
-                            ToolCategory.NETWORK -> NetworkTools()
-                            ToolCategory.PRIVACY -> PrivacyTools()
-                            ToolCategory.MEDIA -> MediaTools()
-                            ToolCategory.LINK_BYPASS -> LinkBypassScreen()
+                    MainNavigationTab.ALL_TOOLS -> {
+                        val category = selectedCategory
+                        if (category == null) {
+                            navigationStateHolder.SaveableStateProvider(key = "toolkit-grid") {
+                                ModernToolsGridScreen(onSelectCategory = { cat ->
+                                    triggerHaptic(context)
+                                    selectedCategory = cat
+                                })
+                            }
+                        } else {
+                            navigationStateHolder.SaveableStateProvider(key = "toolkit-${category.name}") {
+                                when (category) {
+                                    ToolCategory.TIKTOK -> TikTokDownloaderScreen()
+                                    ToolCategory.WHATSAPP_STATUS -> WhatsAppStatusDownloaderScreen()
+                                    ToolCategory.YOUTUBE -> YouTubeDownloaderScreen()
+                                    ToolCategory.INSTAGRAM -> InstagramDownloaderScreen()
+                                    ToolCategory.TERABOX -> TeraBoxDownloaderScreen()
+                                    ToolCategory.UC_SNIFFER -> UcMediaSnifferScreen()
+                                    ToolCategory.QR_BARCODE -> QrBarcodeTools()
+                                    ToolCategory.IMAGE -> ImageTools()
+                                    ToolCategory.PDF -> PdfTools()
+                                    ToolCategory.DATA_HASH -> DataHashTools()
+                                    ToolCategory.NETWORK -> NetworkTools()
+                                    ToolCategory.PRIVACY -> PrivacyTools()
+                                    ToolCategory.MEDIA -> MediaTools()
+                                    ToolCategory.LINK_BYPASS -> LinkBypassScreen()
+                                }
+                            }
                         }
                     }
-                }
 
-                MainNavigationTab.TERMINAL -> {
-                    TerminalScreen()
+                    MainNavigationTab.TERMINAL -> {
+                        TerminalScreen()
+                    }
                 }
             }
         }
