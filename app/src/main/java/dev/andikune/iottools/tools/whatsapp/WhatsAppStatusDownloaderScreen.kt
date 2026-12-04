@@ -316,10 +316,13 @@ private fun VideoStatusThumbnail(item: WaStatusFile) {
     LaunchedEffect(item.uri) {
         frame = withContext(Dispatchers.IO) {
             runCatching {
-                MediaMetadataRetriever().use { retriever ->
+                val retriever = MediaMetadataRetriever()
+                try {
                     retriever.setDataSource(context, item.uri)
                     retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                         ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } finally {
+                    retriever.release()
                 }
             }.getOrNull()
         }
