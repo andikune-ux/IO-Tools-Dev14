@@ -422,7 +422,7 @@ object YouTubeDownloaderService {
         val trustedHost = host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
             host == "youtube.com" || host.endsWith(".youtube.com") ||
             host == "googleusercontent.com" || host.endsWith(".googleusercontent.com")
-        require(parsed?.scheme.equals("https", ignoreCase = true) && trustedHost && parsed.userInfo == null) {
+        require(parsed != null && parsed.scheme.equals("https", ignoreCase = true) && trustedHost && parsed.userInfo == null) {
             "URL stream YouTube tidak valid atau bukan berasal dari server media YouTube."
         }
 
@@ -469,6 +469,7 @@ object YouTubeDownloaderService {
                         val start = match.groupValues[1].toLong()
                         val end = match.groupValues[2].toLong()
                         val total = match.groupValues[3].toLongOrNull() ?: -1L
+                        val expectedResponseBytes = end - start + 1L
                         if (start != downloaded || end < start) {
                             throw IllegalStateException("Rentang data YouTube tidak berurutan; unduhan dihentikan agar file tidak rusak.")
                         }
@@ -481,9 +482,8 @@ object YouTubeDownloaderService {
                     }
 
                     val append = downloaded > 0L
-                    target.outputStream().let { raw ->
-                        val stream = if (append) java.io.FileOutputStream(target, true) else raw
-                        stream.buffered().use { output ->
+                    val stream = if (append) java.io.FileOutputStream(target, true) else target.outputStream()
+                    stream.buffered().use { output ->
                             body.byteStream().buffered().use { input ->
                                 val buffer = ByteArray(64 * 1024)
                                 var responseBytes = 0L
@@ -518,11 +518,10 @@ object YouTubeDownloaderService {
                                     }
                                 }
                                 output.flush()
-                                if (isPartial && responseBytes != (contentRange!!.substringAfter('-').substringBefore('/').toLong() - contentRange.substringAfter(' ').substringBefore('-').toLong() + 1L)) {
+                                if (isPartial && responseBytes != expectedResponseBytes) {
                                     throw IllegalStateException("Data potongan $streamLabel tidak lengkap.")
                                 }
                             }
-                        }
                     }
 
                     if (!isPartial || totalBytes <= 0L || downloaded >= totalBytes) break
