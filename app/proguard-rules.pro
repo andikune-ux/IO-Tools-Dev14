@@ -30,3 +30,8 @@
 -keep class org.mozilla.javascript.** { *; }
 -keep class org.mozilla.classfile.ClassFileWriter { *; }
 -dontwarn org.mozilla.javascript.tools.**
+
+# Rhino's optional Java SE bean-introspection and javax.script adapters are not
+# available on Android; NewPipe uses Rhino's core runtime, not these adapters.
+-dontwarn java.beans.**
+-dontwarn javax.script.**
