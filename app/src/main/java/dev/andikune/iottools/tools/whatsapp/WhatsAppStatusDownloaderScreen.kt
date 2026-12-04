@@ -327,23 +327,23 @@ private fun VideoStatusThumbnail(item: WaStatusFile) {
             }.getOrNull()
         }
     }
-    if (frame != null) {
-        Image(
-            bitmap = frame!!.asImageBitmap(),
-            contentDescription = "Thumbnail video: ${item.name}",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (frame != null) {
+            Image(
+                bitmap = frame!!.asImageBitmap(),
+                contentDescription = "Thumbnail video: ${item.name}",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
         }
-    }
-    Box(
-        Modifier.align(Alignment.Center).size(54.dp)
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f), RoundedCornerShape(50)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = "Putar video", modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Box(
+            Modifier.size(54.dp)
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f), RoundedCornerShape(50)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = "Putar video", modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
     }
 }
