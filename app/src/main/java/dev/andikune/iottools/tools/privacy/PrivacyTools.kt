@@ -290,7 +290,7 @@ private fun SecureNotesCard(context: Context) {
             ) {
                 Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (busy) "..." else "ENKRIPSI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                CyberActionButtonLabel(if (busy) "..." else "ENKRIPSI", enabled = !busy)
             }
             Button(
                 onClick = ::decryptSaved,
@@ -301,7 +301,7 @@ private fun SecureNotesCard(context: Context) {
             ) {
                 Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (busy) "..." else "DEKRIPSI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                CyberActionButtonLabel(if (busy) "..." else "DEKRIPSI", enabled = !busy)
             }
         }
         if (hasSaved) {
@@ -450,12 +450,12 @@ private fun TotpCard(context: Context) {
                 onClick = { secret = Base32.encode(ByteArray(20).also { SecureRandom().nextBytes(it) }); isSaved = false; status = null; error = null },
                 enabled = !isLoading && !isSaving,
                 modifier = Modifier.weight(1f)
-            ) { Text("BUAT SECRET BARU") }
+            ) { CyberActionButtonLabel("BUAT SECRET BARU") }
             OutlinedButton(
                 onClick = ::saveSecret,
                 enabled = !isLoading && !isSaving && secret.isNotBlank(),
                 modifier = Modifier.weight(1f)
-            ) { Text(if (isSaving) "MENYIMPAN..." else "SIMPAN SECRET") }
+            ) { CyberActionButtonLabel(if (isSaving) "MENYIMPAN..." else "SIMPAN SECRET", enabled = !isSaving) }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -468,12 +468,12 @@ private fun TotpCard(context: Context) {
                 },
                 enabled = !isLoading && secret.isNotBlank(),
                 modifier = Modifier.weight(1f)
-            ) { Text("SALIN SETUP URI") }
+            ) { CyberActionButtonLabel("SALIN SETUP URI") }
             OutlinedButton(
                 onClick = ::deleteSecret,
                 enabled = !isLoading && !isSaving && (isSaved || secret.isNotBlank()),
                 modifier = Modifier.weight(1f)
-            ) { Text("HAPUS SECRET") }
+            ) { CyberActionButtonLabel("HAPUS SECRET") }
         }
         if (isLoading) {
             Spacer(modifier = Modifier.height(8.dp))
