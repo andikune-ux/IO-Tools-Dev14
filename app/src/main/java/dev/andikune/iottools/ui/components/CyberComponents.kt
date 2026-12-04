@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -174,6 +176,11 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
 
     val seed = text.hashCode() and Int.MAX_VALUE
     val styled = buildAnnotatedString {
+        val subtleBlackGlow = Shadow(
+            color = Color.Black.copy(alpha = 0.78f),
+            offset = Offset(0f, 0.8f),
+            blurRadius = 1.1f
+        )
         val words = Regex("\\S+").findAll(text).toList()
         var cursor = 0
         words.forEachIndexed { index, match ->
@@ -190,13 +197,15 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
                 SpanStyle(
                     brush = if (enabled) wordBrush else Brush.horizontalGradient(listOf(TextMuted, TextMuted)),
                     fontFamily = ActionButtonFont,
-                    fontWeight = FontWeight.Normal
+                    fontWeight = FontWeight.Normal,
+                    shadow = subtleBlackGlow
                 )
             } else {
                 SpanStyle(
                     color = if (enabled) wordColor else TextMuted,
                     fontFamily = ActionButtonFont,
-                    fontWeight = FontWeight.Normal
+                    fontWeight = FontWeight.Normal,
+                    shadow = subtleBlackGlow
                 )
             }
             withStyle(wordStyle) { append(match.value) }
