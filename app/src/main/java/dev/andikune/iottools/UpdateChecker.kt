@@ -58,8 +58,13 @@ internal object UpdateChecker {
             } else null
 
             val bodyText = release.optString("body").trim()
-            val releaseNotes = extractSection(bodyText, "Deskripsi Pembaruan", "Rincian Commit")
             val commitDetails = extractSection(bodyText, "Rincian Commit", "Informasi Rilis")
+            val releaseNotes = extractSection(bodyText, "Deskripsi Pembaruan", "Rincian Commit")
+                .ifBlank {
+                    commitDetails.ifBlank {
+                        "Pembaruan versi $latest tersedia. Catatan rilis belum diisi pada halaman GitHub untuk versi ini."
+                    }
+                }
             return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
         }
     }
