@@ -2,6 +2,7 @@ package dev.andikune.iottools
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -16,7 +17,7 @@ internal data class UpdateCheckResult(
 )
 
 internal object UpdateChecker {
-    private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/releases/latest"
+    private const val RELEASES_API = "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/releases?per_page=100"
     private const val RELEASE_PAGE_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/tag/"
     private const val RELEASE_ASSET_PATH_PREFIX = "/andikune-ux/IO-Tools-Dev14/releases/download/"
 
@@ -28,16 +29,19 @@ internal object UpdateChecker {
 
     fun check(currentVersion: String): UpdateCheckResult {
         val request = Request.Builder()
-            .url(RELEASE_API)
+            .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
             .build()
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("GitHub merespons HTTP ${response.code}.")
-            val body = response.body?.string()?.takeIf { it.length <= 1_000_000 }
+            val body = response.body?.string()?.takeIf { it.length <= 5_000_000 }
                 ?: error("Respons update kosong atau terlalu besar.")
-            val release = JSONObject(body)
+            val releases = JSONArray(body)
+            val release = selectLatestPublishedRelease(releases)
+                ?: error("Belum ada rilis aplikasi yang dipublikasikan di GitHub.")
+
             val tag = release.optString("tag_name").trim()
             val latest = tag.removePrefix("v").removePrefix("V")
             if (parseVersion(latest) == null) error("Versi rilis GitHub tidak valid.")
@@ -66,6 +70,20 @@ internal object UpdateChecker {
                     }
                 }
             return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
+        }
+    }
+
+    internal fun selectLatestPublishedRelease(releases: JSONArray): JSONObject? {
+        val candidates = (0 until releases.length())
+            .mapNotNull { releases.optJSONObject(it) }
+            .filterNot { it.optBoolean("draft", true) }
+            .filter { parseVersion(it.optString("tag_name").removePrefix("v").removePrefix("V")) != null }
+
+        return candidates.maxWithOrNull { first, second ->
+            compareVersions(
+                first.optString("tag_name").removePrefix("v").removePrefix("V"),
+                second.optString("tag_name").removePrefix("v").removePrefix("V")
+            )
         }
     }
 
