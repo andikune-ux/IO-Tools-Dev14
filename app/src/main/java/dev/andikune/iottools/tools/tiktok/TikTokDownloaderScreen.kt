@@ -471,11 +471,7 @@ fun TikTokDownloaderScreen() {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    "UNDUH VIDEO (TANPA WATERMARK)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                CyberActionButtonLabel("UNDUH VIDEO (TANPA WATERMARK)")
                                 Text(
                                     "Kualitas HD Asli • Disimpan ke Galeri & Download",
                                     style = MaterialTheme.typography.labelSmall,
