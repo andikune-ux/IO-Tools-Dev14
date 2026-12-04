@@ -50,7 +50,7 @@ fun YouTubeDownloaderScreen() {
         mutableStateOf(
             listOf(
                 "[INIT] YouTube Downloader Engine v2.0 siap digunakan.",
-                "[ENGINE] Mendukung YouTube Video, Shorts, dan konversi MP3 Audio."
+                "[ENGINE] Ekstraksi stream dan unduhan video/audio langsung."
             )
         )
     }
@@ -94,7 +94,7 @@ fun YouTubeDownloaderScreen() {
                 videoResult = data
                 statusLogs = statusLogs + "[SUCCESS] Metadata video ditemukan dalam ${elapsed}ms."
                 statusLogs = statusLogs + "[TITLE] ${data.title.take(40)}..."
-                statusLogs = statusLogs + "[STREAM] ${data.formats.size} format unduhan siap (MP4 HD, SD & MP3 Audio)."
+                statusLogs = statusLogs + "[STREAM] ${data.formats.size} format unduhan siap (stream video dan audio)."
             }.onFailure { error ->
                 errorMessage = error.message ?: "Gagal memproses URL YouTube."
                 statusLogs = statusLogs + "[ERROR] Gagal: ${error.message}"
@@ -112,7 +112,7 @@ fun YouTubeDownloaderScreen() {
         item {
             CyberTerminalHeader(
                 title = "YOUTUBE DOWNLOADER",
-                subtitle = "Unduh Video MP4 720p/360p & Audio MP3 YouTube / Shorts",
+                subtitle = "Unduh kualitas dan format stream yang tersedia",
                 statusText = "PARSER READY",
                 statusColor = AccentRose
             )
@@ -379,7 +379,7 @@ fun YouTubeDownloaderScreen() {
                                         "Progress: ${activeDownloadProgress.toInt().coerceIn(0, 100)}% " +
                                             activeDownloadEta
                                     } else {
-                                        "Menunggu data progress dari yt-dlp..."
+                                        "Menunggu data progres unduhan..."
                                     },
                                     color = TextSecondary,
                                     style = MaterialTheme.typography.labelSmall
