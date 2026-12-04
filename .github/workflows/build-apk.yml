@@ -140,6 +140,38 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Checkout repository history
+        if: needs.build.outputs.publish_ready == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/io-tools-hardening-and-tool-audit')
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Generate Indonesian release notes
+        if: needs.build.outputs.publish_ready == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/io-tools-hardening-and-tool-audit')
+        shell: bash
+        run: |
+          PREVIOUS_TAG="$(git tag --list 'v1.4.0-*' --sort=-version:refname | head -n 1)"
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            RANGE="$PREVIOUS_TAG..$GITHUB_SHA"
+          else
+            RANGE="$GITHUB_SHA"
+          fi
+
+          {
+            echo "### Deskripsi Pembaruan"
+            echo
+            git log "$RANGE" --reverse --format='- %s%n%b'
+            echo
+            echo "### Rincian Commit"
+            echo
+            git log "$RANGE" --reverse --format='- %h — %s%n%b'
+            echo
+            echo "### Informasi Rilis"
+            echo "- Paket: `dev.andikune.iottools`"
+            echo "- Nama versi: `1.4.0-${{ github.run_number }}`"
+            echo "- Kode versi: `${{ github.run_number }}`"
+            echo "- APK ditandatangani melalui GitHub Actions."
+            echo "- Pembaruan harus menggunakan kunci tanda tangan aplikasi yang sama."
+          } > release-notes.md
       - name: Download signed APK
         if: needs.build.outputs.publish_ready == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/io-tools-hardening-and-tool-audit')
         uses: actions/download-artifact@v4
@@ -151,19 +183,7 @@ jobs:
         with:
           tag_name: v1.4.0-${{ github.run_number }}
           name: "iD-Tools Dev14.Apk v1.4.0-${{ github.run_number }}"
-          body: |
-            ### Deskripsi Pembaruan
-            ${{ github.event.head_commit.message }}
-
-            ### Rincian Commit
-            ${{ join(github.event.commits.*.message, '\n- ') }}
-
-            ### Informasi Rilis
-            - Paket: `dev.andikune.iottools`
-            - Nama versi: `1.4.0-${{ github.run_number }}`
-            - Kode versi: `${{ github.run_number }}`
-            - APK ditandatangani melalui GitHub Actions.
-            - Pembaruan harus menggunakan kunci tanda tangan aplikasi yang sama.
+          body_path: release-notes.md
           files: iD-Tools-Dev14-Release.apk
       - name: Explain why production publishing was not performed
         if: needs.build.outputs.publish_ready != 'true' || github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/fix/io-tools-hardening-and-tool-audit')
