@@ -220,7 +220,7 @@ fun QrBarcodeTools() {
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("SIMPAN")
+                                CyberActionButtonLabel("SIMPAN")
                             }
                         }
                     }
@@ -278,7 +278,7 @@ fun QrBarcodeTools() {
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Salin isi")
+                                CyberActionButtonLabel("Salin isi")
                             }
                             OutlinedButton(
                                 onClick = {
@@ -294,7 +294,7 @@ fun QrBarcodeTools() {
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Bagikan")
+                                CyberActionButtonLabel("Bagikan")
                             }
                         }
                     }
@@ -342,7 +342,7 @@ fun QrBarcodeTools() {
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Salin")
+                                CyberActionButtonLabel("Salin")
                             }
                             val safeScannedUrl = normalizeScannedHttpUrl(text)
                             if (safeScannedUrl != null) {
@@ -358,7 +358,7 @@ fun QrBarcodeTools() {
                                 ) {
                                     Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Buka")
+                                    CyberActionButtonLabel("Buka")
                                 }
                             }
                             OutlinedButton(
@@ -380,7 +380,7 @@ fun QrBarcodeTools() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Riwayat", color = TextPrimary, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { history.clear() }) { Text("Hapus") }
+                        TextButton(onClick = { history.clear() }) { CyberActionButtonLabel("Hapus") }
                     }
                 }
                 items(history.size) { index ->
