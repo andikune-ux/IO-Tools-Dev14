@@ -361,7 +361,6 @@ fun DeviceCommandCenterScreen() {
                     } else if (!weatherLoading) {
                         Text("Masukkan kota untuk memuat prakiraan cuaca.", color = Color(0xFF9BAEC3), fontSize = 12.sp)
                     }
-                    Text("Sumber: Open-Meteo • lokasi kota diisi manual, tanpa izin lokasi perangkat", color = Color(0xFF8197AC), fontSize = 10.sp)
                 }
             }
         }
