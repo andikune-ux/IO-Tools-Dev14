@@ -69,8 +69,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.andikune.iottools.ui.components.CyberActionButtonLabel
-import dev.andikune.iottools.ui.components.CyberActionButtonLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -227,7 +225,7 @@ fun DeviceCommandCenterScreen() {
                         ) {
                             Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            CyberActionButtonLabel("Muat ulang")
+                            Text("Muat ulang", fontSize = 11.sp)
                         }
                     }
                     OutlinedTextField(
@@ -248,7 +246,7 @@ fun DeviceCommandCenterScreen() {
                         enabled = !weatherLoading && city.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF286080)),
                         modifier = Modifier.fillMaxWidth()
-                    ) { CyberActionButtonLabel("Cari cuaca") }
+                    ) { Text("Cari cuaca") }
                     if (weather != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
