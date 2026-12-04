@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request as OkHttpRequest
@@ -308,7 +309,7 @@ object YouTubeDownloaderService {
         onStarted(processId)
 
         if (format.audioDirectUrl != null) {
-            val muxJob = callbackScope.launch {
+            val muxJob = callbackScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 val outcome = runCatching {
                     withContext(Dispatchers.IO) {
                         val videoTemp = File(context.cacheDir, "yt-video-" + processId + ".tmp")
@@ -316,12 +317,16 @@ object YouTubeDownloaderService {
                         val muxTemp = File(context.cacheDir, "yt-mux-" + processId + ".mp4")
                         try {
                             downloadToFile(format.directUrl, videoTemp, processId, "Video") { progress, eta, message ->
-                                onProgress(progress, eta)
-                                withContext(Dispatchers.Main.immediate) { onProgressMessage(message) }
+                                withContext(Dispatchers.Main.immediate) {
+                                    onProgress(progress, eta)
+                                    onProgressMessage(message)
+                                }
                             }
                             downloadToFile(format.audioDirectUrl, audioTemp, processId, "Audio") { progress, eta, message ->
-                                onProgress(progress, eta)
-                                withContext(Dispatchers.Main.immediate) { onProgressMessage(message) }
+                                withContext(Dispatchers.Main.immediate) {
+                                    onProgress(progress, eta)
+                                    onProgressMessage(message)
+                                }
                             }
                             withContext(Dispatchers.Main.immediate) {
                                 onProgressMessage("Menggabungkan video dan audio...")
@@ -349,12 +354,13 @@ object YouTubeDownloaderService {
                         }
                     }
                 }
-                activeMuxJob.compareAndSet(muxJob, null)
+                activeMuxJob.set(null)
                 activeMuxCall.set(null)
                 activeProcessId.compareAndSet(processId, null)
                 onFinished(processId, outcome)
             }
             activeMuxJob.set(muxJob)
+            muxJob.start()
             return processId
         }
 
