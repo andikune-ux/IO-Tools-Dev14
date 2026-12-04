@@ -135,9 +135,11 @@ fun CyberTerminalHeader(
  * combination; spaces and punctuation stay attached to their words.
  */
 private fun actionWordColor(seed: Int, wordIndex: Int): Color {
-    // Golden-angle hue spacing avoids the five-color palette repeating on long labels.
-    val hue = (seed * 137.508f + wordIndex * 137.508f) % 360f
-    return Color.hsv(hue, 0.48f, 0.86f)
+    // Normalize the text hash before converting to Float. Multiplying an arbitrary
+    // Int hash by a Float first loses precision and can collapse distinct word hues.
+    val baseHue = Math.floorMod(seed, 360).toFloat()
+    val hue = (baseHue + wordIndex * 137.508f) % 360f
+    return Color.hsv(hue, 0.56f, 0.88f)
 }
 
 private val ActionButtonFont = FontFamily(
