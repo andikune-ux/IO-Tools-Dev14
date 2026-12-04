@@ -193,7 +193,8 @@ object YouTubeDownloaderService {
             ext = extension,
             isAudioOnly = false,
             hasAudio = true,
-            approximateSize = stream.itagItem?.contentLength?.takeIf { it > 0L }?.let(::formatExactSize)\n                ?: estimateSize(stream.bitrate, durationSeconds),
+            approximateSize = stream.itagItem?.contentLength?.takeIf { it > 0L }?.let(::formatExactSize)
+                ?: estimateSize(stream.bitrate, durationSeconds),
             directUrl = directUrl,
             mimeType = mimeType
         )
@@ -211,13 +212,20 @@ object YouTubeDownloaderService {
             ext = extension,
             isAudioOnly = true,
             hasAudio = false,
-            approximateSize = stream.itagItem?.contentLength?.takeIf { it > 0L }?.let(::formatExactSize)\n                ?: estimateSize(bitrate, durationSeconds),
+            approximateSize = stream.itagItem?.contentLength?.takeIf { it > 0L }?.let(::formatExactSize)
+                ?: estimateSize(bitrate, durationSeconds),
             directUrl = directUrl,
             mimeType = mimeType
         )
     }
 
-    private fun formatExactSize(bytes: Long): String {\n        val mb = bytes / (1024.0 * 1024.0)\n        return if (mb >= 1024.0) String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)\n        else String.format(java.util.Locale.US, "%.1f MB", mb)\n    }\n\n    private fun estimateSize(bitrate: Int, durationSeconds: Long): String {
+    private fun formatExactSize(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+        else String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
+
+    private fun estimateSize(bitrate: Int, durationSeconds: Long): String {
         if (bitrate <= 0 || durationSeconds <= 0) return "Tidak diketahui"
         val bytes = bitrate.toLong() * durationSeconds / 8L
         val mb = bytes / (1024.0 * 1024.0)
