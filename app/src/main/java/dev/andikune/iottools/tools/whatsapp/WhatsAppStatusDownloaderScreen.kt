@@ -155,7 +155,7 @@ fun WhatsAppStatusDownloaderScreen() {
             Button(onClick = { folderPicker.launch(mediaFolder ?: defaultMediaTreeUri(variant)) }) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text(if (mediaFolder == null) "Pilih folder Media" else "Ganti folder")
+                CyberActionButtonLabel(if (mediaFolder == null) "Pilih folder Media" else "Ganti folder")
             }
             IconButton(onClick = { loadStatuses(mediaFolder) }, enabled = mediaFolder != null && !loading) {
                 Icon(Icons.Default.Refresh, contentDescription = "Muat ulang")
@@ -167,7 +167,7 @@ fun WhatsAppStatusDownloaderScreen() {
                 Text("${selected.size} dipilih dari ${statuses.size}", fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = {
                     selected = if (selected.size == statuses.size) emptySet() else statuses.map { it.uri.toString() }.toSet()
-                }) { Text(if (selected.size == statuses.size) "Batal pilih" else "Pilih semua") }
+                }) { CyberActionButtonLabel(if (selected.size == statuses.size) "Batal pilih" else "Pilih semua") }
             }
         }
         if (loading && statuses.isEmpty()) {
@@ -256,7 +256,7 @@ fun WhatsAppStatusDownloaderScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Text("Unduh ${selected.size} Status terpilih")
+            else CyberActionButtonLabel("Unduh ${selected.size} Status terpilih")
         }
     }
 
