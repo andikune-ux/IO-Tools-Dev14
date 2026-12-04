@@ -4,15 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
-import dev.andikune.iottools.tools.common.MediaStoreSaver
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.URI
 
 enum class InstagramMediaType {
@@ -150,74 +142,12 @@ object InstagramDownloaderService {
      * Extracts public Instagram posts/Reels/carousels locally with yt-dlp.
      * No SnapInsta, Cobalt, or anonymous third-party resolver is contacted.
      */
-    suspend fun fetchPostDetails(rawUrl: String): Result<InstagramPostData> = withContext(Dispatchers.IO) {
-        runCatching {
-            val sourceUrl = normalizeInstagramUrl(rawUrl)
-                ?: throw IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV yang valid.")
-
-            val request = YoutubeDLRequest(sourceUrl).apply {
-                addOption("--dump-single-json")
-                addOption("--no-warnings")
-                addOption("--skip-download")
-            }
-            val response = YoutubeDL.getInstance().execute(request)
-            val output = response.out.trim()
-            if (output.isBlank()) throw IllegalStateException("yt-dlp tidak mengembalikan metadata Instagram.")
-
-            val data = JSONObject(output)
-            val entries = data.optJSONArray("entries")
-            val mediaItems = mutableListOf<InstagramMediaItem>()
-            if (entries != null) {
-                for (i in 0 until entries.length()) {
-                    val entry = entries.optJSONObject(i) ?: continue
-                    selectMedia(entry, i + 1, isCarousel = entries.length() > 1)?.let(mediaItems::add)
-                }
-            }
-            if (mediaItems.isEmpty()) {
-                selectMedia(data, 1)?.let(mediaItems::add)
-            }
-            if (mediaItems.isEmpty()) {
-                val message = data.optString("error").ifBlank {
-                    "Tidak ada media publik yang dapat diekstrak dari post ini."
-                }
-                throw IllegalStateException(message)
-            }
-
-            val isCarousel = entries != null && entries.length() > 1
-            val mediaType = when {
-                isCarousel -> InstagramMediaType.CAROUSEL
-                mediaItems.first().isVideo -> InstagramMediaType.VIDEO
-                else -> InstagramMediaType.PHOTO
-            }
-            val caption = data.optString("description")
-                .ifBlank { data.optString("title") }
-                .ifBlank { "Instagram media (${data.optString("id", "post")})" }
-            val author = data.optString("uploader")
-                .ifBlank { data.optString("channel") }
-                .ifBlank { "instagram_creator" }
-
-            InstagramPostData(
-                shortcode = extractShortcode(sourceUrl) ?: data.optString("id"),
-                caption = caption,
-                ownerUsername = data.optString("uploader_id").ifBlank { author }.removePrefix("@"),
-                ownerAvatar = null,
-                mediaType = mediaType,
-                mediaList = mediaItems,
-                likeCount = data.optInt("like_count", 0),
-                commentCount = data.optInt("comment_count", 0),
-                sourceUrl = sourceUrl,
-                isCarousel = isCarousel
-            )
-        }.recoverCatching { error ->
-            val message = error.message.orEmpty()
-            when {
-                message.contains("login", ignoreCase = true) ||
-                    message.contains("private", ignoreCase = true) ||
-                    message.contains("authentication", ignoreCase = true) ->
-                    throw IllegalStateException("Konten Instagram memerlukan login atau tidak publik. Tool ini hanya mendukung konten publik yang boleh diakses.")
-                else -> throw error
-            }
-        }
+    suspend fun fetchPostDetails(rawUrl: String): Result<InstagramPostData> {
+        val sourceUrl = normalizeInstagramUrl(rawUrl)
+            ?: return Result.failure(IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV yang valid."))
+        return Result.failure(
+            UnsupportedOperationException("Ekstraksi Instagram sementara dinonaktifkan karena engine yt-dlp/FFmpeg telah dilepas. Fitur ini akan dibangun ulang.")
+        )
     }
 
     fun enqueueDownload(
@@ -227,93 +157,11 @@ object InstagramDownloaderService {
         shortcode: String,
         author: String
     ) {
-        val normalizedSource = normalizeInstagramUrl(sourceUrl)
-        val sourceShortcode = extractShortcode(sourceUrl)
-        if (normalizedSource == null || sourceShortcode == null ||
-            shortcode != sourceShortcode || mediaItem.index !in 1..1000 ||
-            !isAllowedMediaUrl(mediaItem.url)
-        ) {
-            Toast.makeText(context, "URL atau item media Instagram tidak valid.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val processId = "instagram-$shortcode-${mediaItem.index}-${System.currentTimeMillis()}"
-        val outputDir = File(context.cacheDir, "instagram-downloads/$processId").apply { mkdirs() }
-        if (!outputDir.isDirectory) {
-            Toast.makeText(context, "Tidak dapat membuat folder sementara Instagram.", Toast.LENGTH_LONG).show()
-            return
-        }
-        CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching {
-                // Stable app-generated names avoid trusting post captions as filesystem paths.
-                val outputTemplate = File(outputDir, "IG_$shortcode-${mediaItem.index}.%(ext)s").absolutePath
-                val request = YoutubeDLRequest(normalizedSource).apply {
-                    addOption("-o", outputTemplate)
-                    addOption("--no-warnings")
-                    addOption("--no-overwrites")
-                    addOption("--no-write-thumbnail")
-                    addOption("--no-write-info-json")
-                    addOption("--no-write-subs")
-                    addOption("--no-write-auto-subs")
-                    if (mediaItem.isCarousel) {
-                        addOption("--playlist-items", mediaItem.index.toString())
-                    } else {
-                        addOption("--no-playlist")
-                    }
-                    if (mediaItem.isVideo) {
-                        addOption("-f", "bestvideo+bestaudio/best")
-                        addOption("--merge-output-format", "mp4")
-                    } else {
-                        addOption("-f", "best")
-                    }
-                }
-                YoutubeDL.getInstance().execute(request, processId)
-                val downloaded = outputDir.listFiles()
-                    ?.filter { it.isFile && it.length() > 0L && !it.name.endsWith(".part") }
-                    ?.maxByOrNull { it.lastModified() }
-                    ?: throw IllegalStateException("yt-dlp selesai tetapi file media tidak ditemukan.")
-
-                val extension = downloaded.extension.lowercase()
-                val (mime, isImage) = when (extension) {
-                    "mp4", "m4v" -> "video/mp4" to false
-                    "mov" -> "video/quicktime" to false
-                    "webm" -> "video/webm" to false
-                    "jpg", "jpeg" -> "image/jpeg" to true
-                    "png" -> "image/png" to true
-                    "webp" -> "image/webp" to true
-                    else -> throw IllegalStateException("Format hasil Instagram tidak didukung: $extension")
-                }
-                if (mediaItem.isVideo == isImage) {
-                    throw IllegalStateException("Tipe file hasil tidak sesuai dengan media Instagram yang dipilih.")
-                }
-                val safeAuthor = MediaStoreSaver.sanitizeFileName(author, "creator").take(40)
-                val fileName = MediaStoreSaver.sanitizeFileName(
-                    "IG_${safeAuthor}_${shortcode}_${mediaItem.index}.$extension"
-                )
-                val pending = if (isImage) {
-                    MediaStoreSaver.beginImageOutput(context, fileName, mime)
-                } else {
-                    MediaStoreSaver.beginVideoOutput(context, fileName, mime)
-                } ?: throw IllegalStateException("Tidak dapat membuat file tujuan di penyimpanan publik.")
-                try {
-                    downloaded.inputStream().use { input -> input.copyTo(pending.output, 64 * 1024) }
-                    pending.commit()
-                } catch (e: Exception) {
-                    pending.abort()
-                    throw e
-                }
-                downloaded.delete()
-                pending.uri
-            }
-            outputDir.deleteRecursively()
-            withContext(Dispatchers.Main) {
-                result.onSuccess {
-                    Toast.makeText(context, "Media tersimpan di ${if (mediaItem.isVideo) "Movies" else "Pictures"}/IO-Tools.", Toast.LENGTH_LONG).show()
-                }.onFailure {
-                    Toast.makeText(context, "Gagal mengunduh Instagram: ${it.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        Toast.makeText(
+            context,
+            "Unduhan Instagram sementara dinonaktifkan sampai engine baru tersedia.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     fun sharePost(context: Context, shortcode: String, caption: String) {
