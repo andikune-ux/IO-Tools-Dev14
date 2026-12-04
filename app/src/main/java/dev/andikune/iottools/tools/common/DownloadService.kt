@@ -110,16 +110,20 @@ class DownloadService : Service() {
         }
 
         fun update(context: Context, title: String, message: String, progress: Int? = null) {
-            val intent = Intent(context, DownloadService::class.java)
-                .setAction(ACTION_UPDATE)
-                .putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_MESSAGE, message)
-                .putExtra(EXTRA_PROGRESS, progress ?: -1)
-            context.startService(intent)
+            runCatching {
+                val intent = Intent(context, DownloadService::class.java)
+                    .setAction(ACTION_UPDATE)
+                    .putExtra(EXTRA_TITLE, title)
+                    .putExtra(EXTRA_MESSAGE, message)
+                    .putExtra(EXTRA_PROGRESS, progress ?: -1)
+                context.startService(intent)
+            }
         }
 
         fun finish(context: Context) {
-            context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_STOP))
+            runCatching {
+                context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_STOP))
+            }
         }
     }
 }

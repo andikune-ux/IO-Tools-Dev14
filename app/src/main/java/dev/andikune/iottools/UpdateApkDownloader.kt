@@ -189,7 +189,7 @@ internal object UpdateApkDownloader {
         }
         val actualVersion = archive.versionName.orEmpty().removePrefix("v").removePrefix("V")
         val wantedVersion = expectedVersion.removePrefix("v").removePrefix("V")
-        require(actualVersion == wantedVersion) {
+        require(actualVersion == wantedVersion || wantedVersion.startsWith("$actualVersion-")) {
             "Versi APK tidak cocok. Diharapkan $wantedVersion, diterima $actualVersion."
         }
     }

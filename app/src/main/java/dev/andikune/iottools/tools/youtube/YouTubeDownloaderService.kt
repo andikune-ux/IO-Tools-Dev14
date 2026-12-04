@@ -335,6 +335,7 @@ object YouTubeDownloaderService {
                                 withContext(Dispatchers.Main.immediate) {
                                     onProgress(progress, eta)
                                     onProgressMessage(message)
+                                    DownloadService.update(context, "YouTube: $safeTitle", message, progress.takeIf { it >= 0f }?.toInt())
                                 }
                             }
                             withContext(Dispatchers.Main.immediate) {
@@ -391,6 +392,7 @@ object YouTubeDownloaderService {
                             withContext(Dispatchers.Main.immediate) {
                                 onProgress(progress, eta)
                                 onProgressMessage(message)
+                                    DownloadService.update(context, "YouTube: $safeTitle", message, progress.takeIf { it >= 0f }?.toInt())
                             }
                         }
                         if (activeProcessId.get() != processId) {
@@ -417,6 +419,7 @@ object YouTubeDownloaderService {
             activeMuxJob.set(null)
             activeMuxCall.set(null)
             activeProcessId.compareAndSet(processId, null)
+            DownloadService.finish(context)
             onFinished(processId, outcome)
         }
         activeMuxJob.set(transferJob)
