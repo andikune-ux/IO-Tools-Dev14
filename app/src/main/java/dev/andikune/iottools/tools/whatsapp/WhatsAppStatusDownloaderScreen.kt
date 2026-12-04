@@ -2,22 +2,37 @@ package dev.andikune.iottools.tools.whatsapp
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import dev.andikune.iottools.tools.common.MediaStoreSaver
@@ -65,6 +80,7 @@ fun WhatsAppStatusDownloaderScreen() {
     var statuses by remember { mutableStateOf<List<WaStatusFile>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loading by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<WaStatusFile?>(null) }
     var message by remember { mutableStateOf("Pilih folder Media WhatsApp. Aplikasi akan membaca .Statuses di dalamnya.") }
 
     fun loadStatuses(uri: Uri?) {
@@ -73,8 +89,7 @@ fun WhatsAppStatusDownloaderScreen() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val selectedFolder = uri?.let { DocumentFile.fromTreeUri(context, it) }
-                        ?: throw IllegalStateException("Pilih folder .Statuses WhatsApp.")
-                    // Gunakan Media sebagai titik akses yang kompatibel; baca .Statuses di dalamnya.
+                        ?: throw IllegalStateException("Pilih folder Media WhatsApp.")
                     if (selectedFolder.name == ".Statuses") {
                         throw IllegalStateException("Pilih folder Media WhatsApp, bukan .Statuses. Aplikasi akan membuka .Statuses secara otomatis.")
                     }
@@ -82,11 +97,10 @@ fun WhatsAppStatusDownloaderScreen() {
                         ?: throw IllegalStateException("Folder .Statuses tidak ditemukan di dalam folder yang dipilih. Pilih folder Media WhatsApp.")
                     statusDir.listFiles().filter { file ->
                         file.isFile && (file.type?.startsWith("image/") == true || file.type?.startsWith("video/") == true)
-                    }
-                        .mapNotNull { file ->
-                            val type = file.type ?: return@mapNotNull null
-                            WaStatusFile(file.uri, file.name ?: "status", type, file.length())
-                        }.sortedByDescending { it.name.lowercase(Locale.ROOT) }
+                    }.mapNotNull { file ->
+                        val type = file.type ?: return@mapNotNull null
+                        WaStatusFile(file.uri, file.name ?: "status", type, file.length())
+                    }.sortedByDescending { it.name.lowercase(Locale.ROOT) }
                 }
             }
             result.onSuccess { files ->
@@ -114,10 +128,9 @@ fun WhatsAppStatusDownloaderScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Status WA", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Ambil foto dan video Status yang sudah tersedia di penyimpanan perangkat.", style = MaterialTheme.typography.bodyMedium)
-        Text("Pilih folder Media ${variant.label}. Foto dan video akan dibaca otomatis dari subfolder .Statuses.", style = MaterialTheme.typography.bodySmall)
+        Text("Pilih foto atau video Status untuk dilihat dan diunduh.", style = MaterialTheme.typography.bodyMedium)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             WaVariant.values().forEachIndexed { index, item ->
                 SegmentedButton(
@@ -127,6 +140,7 @@ fun WhatsAppStatusDownloaderScreen() {
                         mediaFolder = prefs.getString(item.preferenceKey, null)?.let(Uri::parse)
                         statuses = emptyList()
                         selected = emptySet()
+                        preview = null
                         message = "Pilih folder Media ${item.label}. Aplikasi akan mencari .Statuses di dalamnya."
                     },
                     shape = SegmentedButtonDefaults.itemShape(index, WaVariant.values().size)
@@ -152,19 +166,69 @@ fun WhatsAppStatusDownloaderScreen() {
                 }) { Text(if (selected.size == statuses.size) "Batal pilih" else "Pilih semua") }
             }
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(statuses, key = { it.uri.toString() }) { item ->
-                val key = item.uri.toString()
-                Card {
-                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(model = item.uri, contentDescription = item.name, modifier = Modifier.size(64.dp))
-                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text(item.name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-                            Text(if (item.mime.startsWith("video/")) "Video" else "Foto", style = MaterialTheme.typography.labelSmall)
+        if (loading && statuses.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (statuses.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Belum ada media untuk ditampilkan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
+            ) {
+                items(statuses, key = { it.uri.toString() }) { item ->
+                    val key = item.uri.toString()
+                    val isVideo = item.mime.startsWith("video/")
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(0.78f)
+                                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { preview = item },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isVideo) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = "Putar video", modifier = Modifier.size(54.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("VIDEO", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = item.uri,
+                                        contentDescription = item.name,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(34.dp)
+                                        .clickable {
+                                            selected = if (key in selected) selected - key else selected + key
+                                        },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (key in selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (key in selected) Icon(Icons.Default.CheckCircle, contentDescription = "Dipilih", tint = MaterialTheme.colorScheme.onPrimary)
+                                        else Checkbox(checked = false, onCheckedChange = { selected = selected + key }, modifier = Modifier.size(32.dp))
+                                    }
+                                }
+                            }
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp)) {
+                                Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(if (isVideo) "Video" else "Foto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Checkbox(checked = key in selected, onCheckedChange = { checked ->
-                            selected = if (checked) selected + key else selected - key
-                        })
                     }
                 }
             }
@@ -192,6 +256,53 @@ fun WhatsAppStatusDownloaderScreen() {
         ) {
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else Text("Unduh ${selected.size} Status terpilih")
+        }
+    }
+
+    preview?.let { item ->
+        val isVideo = item.mime.startsWith("video/")
+        Dialog(
+            onDismissRequest = { preview = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.94f),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = { preview = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup")
+                        }
+                    }
+                    if (isVideo) {
+                        key(item.uri) {
+                            var videoView by remember { mutableStateOf<VideoView?>(null) }
+                            AndroidView(
+                                factory = { ctx ->
+                                    VideoView(ctx).apply {
+                                        videoView = this
+                                        setVideoURI(item.uri)
+                                        setMediaController(MediaController(ctx).also { it.setAnchorView(this) })
+                                        setOnPreparedListener { player -> player.isLooping = true; start() }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.62f),
+                                onRelease = { it.stopPlayback(); videoView = null }
+                            )
+                        }
+                    } else {
+                        AsyncImage(
+                            model = item.uri,
+                            contentDescription = item.name,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(0.72f),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
         }
     }
 }
