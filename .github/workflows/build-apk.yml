@@ -152,12 +152,18 @@ jobs:
           tag_name: v1.4.0-${{ github.run_number }}
           name: "iD-Tools Dev14.Apk v1.4.0-${{ github.run_number }}"
           body: |
-            ### iD-Tools Dev14.Apk
-            - Package: `dev.andikune.iottools`
-            - Version name: `1.4.0-${{ github.run_number }}`
-            - Version code: `${{ github.run_number }}`
-            - Production-signed release build produced by GitHub Actions.
-            - Install/update using the same release signing key.
+            ### Deskripsi Pembaruan
+            ${{ github.event.head_commit.message }}
+
+            ### Rincian Commit
+            ${{ join(github.event.commits.*.message, '\n- ') }}
+
+            ### Informasi Rilis
+            - Paket: `dev.andikune.iottools`
+            - Nama versi: `1.4.0-${{ github.run_number }}`
+            - Kode versi: `${{ github.run_number }}`
+            - APK ditandatangani melalui GitHub Actions.
+            - Pembaruan harus menggunakan kunci tanda tangan aplikasi yang sama.
           files: iD-Tools-Dev14-Release.apk
       - name: Explain why production publishing was not performed
         if: needs.build.outputs.publish_ready != 'true' || github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/fix/io-tools-hardening-and-tool-audit')
