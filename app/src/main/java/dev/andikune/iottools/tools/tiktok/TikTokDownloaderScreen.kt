@@ -187,7 +187,7 @@ fun TikTokDownloaderScreen() {
                     ) {
                         Icon(Icons.Default.ContentPaste, contentDescription = null, tint = PrimaryIndigoLight, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Tempel Link", color = PrimaryIndigoLight, style = MaterialTheme.typography.labelMedium)
+                        CyberActionButtonLabel("Tempel Link")
                     }
 
                     if (inputUrl.isNotBlank()) {
@@ -233,7 +233,7 @@ fun TikTokDownloaderScreen() {
                     } else {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("PROSES LINK & AMBIL VIDEO", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        CyberActionButtonLabel("PROSES LINK & AMBIL VIDEO")
                     }
                 }
             }
@@ -280,7 +280,7 @@ fun TikTokDownloaderScreen() {
                     ) {
                         Icon(Icons.Default.Movie, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("JADIKAN SLIDESHOW MP4")
+                        CyberActionButtonLabel("JADIKAN SLIDESHOW MP4")
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Button(
@@ -290,7 +290,7 @@ fun TikTokDownloaderScreen() {
                     ) {
                         Icon(Icons.Default.FileDownload, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("UNDUH SEMUA FOTO (${photo.images.size})")
+                        CyberActionButtonLabel("UNDUH SEMUA FOTO (${photo.images.size})")
                     }
                     photo.images.forEachIndexed { index, imageUrl ->
                         Row(
@@ -315,7 +315,7 @@ fun TikTokDownloaderScreen() {
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("UNDUH FOTO ${index + 1}")
+                                    CyberActionButtonLabel("UNDUH FOTO ${index + 1}")
                                 }
                             }
                         }
@@ -512,7 +512,7 @@ fun TikTokDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("UNDUH AUDIO MP3 SAJA", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                CyberActionButtonLabel("UNDUH AUDIO MP3 SAJA")
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                         }
@@ -532,7 +532,7 @@ fun TikTokDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Putar / Preview", color = AccentCyan, style = MaterialTheme.typography.labelMedium)
+                                CyberActionButtonLabel("Putar / Preview")
                             }
 
                             OutlinedButton(
@@ -545,7 +545,7 @@ fun TikTokDownloaderScreen() {
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Bagikan Link", color = AccentAmber, style = MaterialTheme.typography.labelMedium)
+                                CyberActionButtonLabel("Bagikan Link")
                             }
                         }
                     }
