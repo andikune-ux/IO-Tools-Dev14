@@ -307,7 +307,7 @@ object TeraBoxResolver {
             ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
             .orEmpty()
 
-    fun sharePageUrl(surl: String) = "https://www.terabox.com/sharing/link?surl=$surl"
+    fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
 
     fun shareMetadataUrl(surl: String, jsToken: String) =
         okhttp3.HttpUrl.Builder()
