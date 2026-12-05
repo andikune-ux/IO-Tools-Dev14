@@ -244,15 +244,15 @@ object TeraBoxResolver {
         val html = obj.optString("html")
         val location = obj.optString("location")
         val fastName = fastDownloadFileName(location)
-        if (text.contains("Finished Downloading", ignoreCase = true)) {
-            extractFastDownloadTarget(location)?.let { target -> add(target, null, fastName) }
-        }
         val fallbackName = Regex("(?im)(?:file\\s*name|filename|nama\\s*file)\\s*[:：]\\s*([^\\r\\n]{1,180})").find(text)?.groupValues?.getOrNull(1)?.trim()
         fun add(raw: String?, label: String?, suggested: String? = null) {
             val url = raw?.trim()?.substringBefore(" ")?.trimEnd(')',']','}',',',';','.') ?: return
             if (!isSafeDirectUrl(url) || result.containsKey(url)) return
             val name = sequenceOf(suggested, label, fallbackName).mapNotNull { it?.trim()?.takeIf { s -> s.isNotBlank() && s.length <= 180 && !s.equals("download",true) && !s.equals("unduh",true) } }.firstOrNull() ?: fileNameFromUrl(url)
             result[url] = fileFromUrl(url, null, null, null, name)
+        }
+        if (text.contains("Finished Downloading", ignoreCase = true)) {
+            extractFastDownloadTarget(location)?.let { target -> add(target, null, fastName) }
         }
         for (i in 0 until links.length()) {
             val x = links.optJSONObject(i) ?: continue
