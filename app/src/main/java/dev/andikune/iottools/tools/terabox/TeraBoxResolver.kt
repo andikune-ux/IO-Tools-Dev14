@@ -254,7 +254,7 @@ object TeraBoxResolver {
                                         evaluate(webView, CLICK_BUTTON)
                                         evaluate(webView, CAPTURE_BLOB)
                                         blobBridge.completedFile?.let { file ->
-                                            val safeName = MediaNameSanitizer.sanitize(blobBridge.fileName, "terabox_file")
+                                            val safeName = blobBridge.fileName.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "terabox_file" }
                                             val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                                                 .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
                                                 ?: when (blobBridge.mimeType.lowercase(Locale.ROOT)) {
