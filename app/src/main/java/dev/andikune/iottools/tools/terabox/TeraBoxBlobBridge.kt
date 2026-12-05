@@ -1,0 +1,99 @@
+package dev.andikune.iottools.tools.terabox
+
+import android.content.Context
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Receives a Blob from the resolver page in bounded Base64 chunks.
+ * The browser never has to serialize the entire media file into one JS string.
+ */
+internal class TeraBoxBlobBridge(context: Context) {
+    private val cacheDir = File(context.cacheDir, "terabox-resolver").apply { mkdirs() }
+    private val sequence = AtomicLong()
+    private var output: FileOutputStream? = null
+    private var writingFile: File? = null
+    @Volatile var completedFile: File? = null
+        private set
+    @Volatile var fileName: String = "terabox_file"
+        private set
+    @Volatile var mimeType: String = "application/octet-stream"
+        private set
+    @Volatile var expectedSize: Long = -1L
+        private set
+    @Volatile var failure: String? = null
+        private set
+
+    @Synchronized
+    @JavascriptInterface
+    fun begin(name: String?, mime: String?, size: String?): Boolean {
+        return try {
+            output?.close()
+            writingFile?.delete()
+            completedFile?.delete()
+            fileName = name.orEmpty().take(180).ifBlank { "terabox_file" }
+            mimeType = mime.orEmpty().substringBefore(';').take(100).ifBlank { "application/octet-stream" }
+            expectedSize = size?.toLongOrNull()?.coerceAtLeast(-1L) ?: -1L
+            val file = File(cacheDir, "blob_${sequence.incrementAndGet()}.part")
+            output = FileOutputStream(file)
+            writingFile = file
+            completedFile = null
+            failure = null
+            true
+        } catch (error: Exception) {
+            failure = error.message ?: "Gagal menyiapkan file sementara."
+            false
+        }
+    }
+
+    @Synchronized
+    @JavascriptInterface
+    fun append(chunkBase64: String?): Boolean {
+        return try {
+            val stream = output ?: return false
+            val encoded = chunkBase64.orEmpty()
+            if (encoded.length > 100_000) throw IllegalArgumentException("Potongan data terlalu besar.")
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            stream.write(bytes)
+            true
+        } catch (error: Exception) {
+            failure = error.message ?: "Gagal menerima potongan file."
+            false
+        }
+    }
+
+    @Synchronized
+    @JavascriptInterface
+    fun finish(): Boolean {
+        return try {
+            val stream = output ?: return false
+            stream.flush()
+            stream.fd.sync()
+            stream.close()
+            output = null
+            val file = writingFile ?: return false
+            if (!file.isFile || file.length() <= 0L) throw IllegalStateException("Hasil Blob kosong.")
+            completedFile = file
+            writingFile = null
+            true
+        } catch (error: Exception) {
+            failure = error.message ?: "Gagal menyelesaikan file Blob."
+            runCatching { output?.close() }
+            output = null
+            writingFile?.delete()
+            writingFile = null
+            false
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        runCatching { output?.close() }
+        output = null
+        writingFile?.delete()
+        writingFile = null
+    }
+}
