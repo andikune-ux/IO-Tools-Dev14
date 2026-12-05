@@ -11,12 +11,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -293,6 +298,61 @@ fun CyberSecondaryButton(
 /**
  * Modern Text Field with comfortable padding and floating style.
  */
+private data class ToolLinkHistoryEntry(val url: String, val title: String, val savedAt: Long)
+
+private fun toolLinkHistoryPreferences(context: Context) =
+    context.getSharedPreferences("tool_link_history_v1", Context.MODE_PRIVATE)
+
+fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title: String) {
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank() || !cleanUrl.startsWith("http", ignoreCase = true)) return
+    val prefs = toolLinkHistoryPreferences(context)
+    val key = "history_${toolScope}"
+    val entries = runCatching {
+        val array = org.json.JSONArray(prefs.getString(key, "[]"))
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let {
+                ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
+            }
+        }
+    }.getOrDefault(emptyList())
+    val updated = listOf(ToolLinkHistoryEntry(cleanUrl, title, System.currentTimeMillis())) +
+        entries.filterNot { it.url.equals(cleanUrl, ignoreCase = true) }
+    val array = org.json.JSONArray()
+    updated.take(50).forEach { entry ->
+        array.put(org.json.JSONObject().apply {
+            put("url", entry.url)
+            put("title", entry.title)
+            put("savedAt", entry.savedAt)
+        })
+    }
+    prefs.edit().putString(key, array.toString()).apply()
+}
+
+private fun readToolLinkHistory(context: Context, toolScope: String): List<ToolLinkHistoryEntry> =
+    runCatching {
+        val array = org.json.JSONArray(toolLinkHistoryPreferences(context).getString("history_${toolScope}", "[]"))
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let {
+                ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
+            }?.takeIf { it.url.isNotBlank() }
+        }
+    }.getOrDefault(emptyList())
+
+private fun deleteToolLinkHistoryEntry(context: Context, toolScope: String, url: String) {
+    val prefs = toolLinkHistoryPreferences(context)
+    val current = readToolLinkHistory(context, toolScope).filterNot { it.url == url }
+    val array = org.json.JSONArray()
+    current.forEach { entry ->
+        array.put(org.json.JSONObject().apply {
+            put("url", entry.url)
+            put("title", entry.title)
+            put("savedAt", entry.savedAt)
+        })
+    }
+    prefs.edit().putString("history_${toolScope}", array.toString()).apply()
+}
+
 @Composable
 fun CyberTextField(
     value: String,
@@ -303,8 +363,17 @@ fun CyberTextField(
     singleLine: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    trailingIcon: @Composable (() -> Unit)? = null
+    trailingIcon: @Composable (() -> Unit)? = null,
+    historyScope: String? = null,
+    historyTitle: String = "Link"
 ) {
+    val context = LocalContext.current
+    var showHistory by remember { mutableStateOf(false) }
+    var historyRevision by remember { mutableIntStateOf(0) }
+    val historyEntries = remember(historyScope, historyRevision) {
+        historyScope?.let { readToolLinkHistory(context, it) }.orEmpty()
+    }
+
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -313,7 +382,21 @@ fun CyberTextField(
         singleLine = singleLine,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
-        trailingIcon = trailingIcon,
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailingIcon?.invoke()
+                if (historyScope != null) {
+                    IconButton(onClick = { showHistory = true }) {
+                        Icon(Icons.Default.History, contentDescription = "Riwayat link", tint = PrimaryIndigoLight)
+                    }
+                }
+                if (value.isNotEmpty()) {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Hapus isi kolom", tint = TextSecondary)
+                    }
+                }
+            }
+        },
         shape = RoundedCornerShape(12.dp),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
         colors = OutlinedTextFieldDefaults.colors(
@@ -325,6 +408,52 @@ fun CyberTextField(
         ),
         modifier = modifier.fillMaxWidth()
     )
+
+    if (showHistory && historyScope != null) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("Riwayat $historyTitle") },
+            text = {
+                if (historyEntries.isEmpty()) {
+                    Text("Belum ada riwayat link untuk tool ini.", color = TextSecondary)
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        historyEntries.forEach { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            onValueChange(entry.url)
+                                            showHistory = false
+                                        }.padding(vertical = 8.dp, horizontal = 6.dp)
+                                ) {
+                                    Text(entry.title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text(entry.url, color = TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                }
+                                IconButton(onClick = {
+                                    deleteToolLinkHistoryEntry(context, historyScope, entry.url)
+                                    historyRevision++
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Hapus riwayat", tint = AccentRose)
+                                }
+                            }
+                            Divider(color = SlateBorder)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistory = false }) { Text("Tutup") }
+            },
+            containerColor = SlateElevated
+        )
+    }
 }
 
 /**
