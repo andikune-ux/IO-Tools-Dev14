@@ -86,7 +86,7 @@ fun TeraBoxDownloaderScreen() {
         if (!TeraBoxResolver.isSupportedUrl(link)) { error = "Masukkan link berbagi TeraBox yang valid."; files = emptyList(); return }
         scope.launch {
             loading = true; error = null; files = emptyList()
-            val result = TeraBoxResolver.resolve(webView, link)
+            val result = TeraBoxResolver.resolve(webView, link, context)
             loading = false
             result.onSuccess { resolved ->
                 files = resolved
@@ -141,9 +141,25 @@ fun TeraBoxDownloaderScreen() {
                             }
                             Button(onClick={
                                 val base=file.name.substringBeforeLast('.',file.name).replace(Regex("[^A-Za-z0-9._ -]"),"_").take(90).ifBlank{"terabox_file"}
-                                AppDownloadManager.startDownload(context=context,directUrl=file.directUrl,
-                                    suggestedFileName=base+"."+file.extension,title="TeraBox · "+file.name,mimeType=file.mimeType,
-                                    customHeaders=mapOf("Referer" to "https://www.terabox.com/","User-Agent" to webView.settings.userAgentString))
+                                val localFile = file.localFile
+                                if (localFile != null) {
+                                    AppDownloadManager.startDownloadFromFile(
+                                        context = context,
+                                        sourceFile = localFile,
+                                        suggestedFileName = file.name,
+                                        title = "TeraBox · " + file.name,
+                                        mimeType = file.mimeType
+                                    )
+                                } else {
+                                    AppDownloadManager.startDownload(
+                                        context = context,
+                                        directUrl = file.directUrl,
+                                        suggestedFileName = base + "." + file.extension,
+                                        title = "TeraBox · " + file.name,
+                                        mimeType = file.mimeType,
+                                        customHeaders = mapOf("Referer" to "https://www.terabox.com/", "User-Agent" to webView.settings.userAgentString)
+                                    )
+                                }
                             },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=AccentEmerald,contentColor=Color.Black)) {
                                 Icon(Icons.Default.Download,contentDescription=null);Text(" Unduh File")
                             }
