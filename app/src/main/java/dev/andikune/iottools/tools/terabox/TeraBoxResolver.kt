@@ -162,173 +162,55 @@ object TeraBoxResolver {
                     ?: error("Respons $label bukan JSON yang valid.")
             }
 
-            // Metadata dan daftar file adalah dua respons berbeda. Metadata menyediakan
-            // sign/timestamp untuk endpoint unduhan; /share/list menyediakan daftar file.
-            val metadataJson = runCatching {
-                getApiJson(shareMetadataUrl(surl, token), "Metadata berbagi TeraBox")
-            }.getOrNull()
-            val listJson = getApiJson(shareListUrl(surl, token), "Daftar file TeraBox")
-            val listing = if (findList(listJson) != null) listJson else metadataJson
-                ?: error("Metadata dan daftar file TeraBox tidak dapat dibaca.")
-
-            val listErrno = listJson.optInt("errno", 0)
-            if (listErrno != 0 && findList(listJson) == null) {
+            // Mengikuti resolver AnyDown: shorturlinfo mengembalikan daftar file beserta dlink.
+            val infoText = getApiJsonText(shareInfoUrl(surl, token), pageUrl, cookies)
+            val infoJson = runCatching { JSONObject(infoText) }.getOrNull()
+                ?: error("Respons informasi tautan TeraBox bukan JSON yang valid.")
+            val errno = infoJson.optInt("errno", 0)
+            if (errno != 0) {
                 val detail = sequenceOf("errmsg", "show_msg", "message")
-                    .mapNotNull { key -> listJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                    .mapNotNull { key -> infoJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
                     .firstOrNull()
                 error(buildString {
-                    append("TeraBox menolak permintaan daftar file (kode $listErrno).")
+                    append("TeraBox menolak permintaan informasi tautan (kode ${errno}).")
                     if (detail != null) append(" ").append(detail)
-                    if (listErrno == -9) append(" Link ini memerlukan verifikasi kata sandi.")
-                    else if (listErrno == 4000023 || listErrno == 450016 || listErrno == 400210) append(" TeraBox meminta verifikasi tambahan.")
+                    when (errno) {
+                        -9 -> append(" Tautan ini mungkin memerlukan kata sandi.")
+                        4000023, 450016, 400210 -> append(" TeraBox meminta verifikasi tambahan.")
+                    }
                 })
             }
-            resolveShareFiles(metadataJson ?: JSONObject(), listing, token, pageUrl, cookies)
-        }
-    }
-
-    private fun resolveShareFiles(
-        metadataJson: JSONObject,
-        listingJson: JSONObject,
-        jsToken: String,
-        pageUrl: String,
-        cookies: String
-    ): List<TeraBoxFile> {
-        val entries = findList(listingJson) ?: findList(metadataJson)
-            ?: error("Respons TeraBox tidak memuat daftar file. Format respons berubah atau link tidak dapat dibaca.")
-        val fileEntries = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
-            .filter { it.optInt("isdir", 0) != 1 && it.optString("isdir") != "1" }
-        if (fileEntries.isEmpty()) {
-            val hasFolders = (0 until entries.length()).any { entries.optJSONObject(it)?.let { item ->
-                item.optInt("isdir", 0) == 1 || item.optString("isdir") == "1"
-            } == true }
-            if (hasFolders) error("Tautan ini berisi folder. Penelusuran folder belum didukung.")
-            error("Tautan berbagi tidak berisi file yang dapat diunduh.")
-        }
-
-        val nestedMetadata = metadataJson.optJSONObject("data")
-            ?: metadataJson.optJSONObject("info")
-        fun metadataValue(key: String): String =
-            metadataJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
-                ?: nestedMetadata?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
-                ?: listingJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
-                ?: listingJson.optJSONObject("data")?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
-                ?: ""
-        val shareId = metadataValue("shareid").takeIf { it.matches(Regex("^\\d+$")) }
-        val uk = sequenceOf(metadataValue("uk"), metadataValue("uk_str"))
-            .firstOrNull { it.matches(Regex("^\\d+$")) }
-        val sign = metadataValue("sign")
-        val timestamp = metadataValue("timestamp")
-        return fileEntries.mapIndexedNotNull { index, item ->
-            val name = item.optString("server_filename")
-                .ifBlank { item.optString("filename") }
-                .ifBlank { "terabox_file_${index + 1}" }
-            val direct = item.optString("dlink").takeIf(::isSafeDirectUrl)
-                ?: requestShareDownloadUrl(
-                    item = item,
-                    shareId = shareId,
-                    uk = uk,
-                    sign = sign,
-                    timestamp = timestamp,
-                    jsToken = jsToken,
-                    pageUrl = pageUrl,
-                    cookies = cookies
-                )
-            if (direct == null) {
-                error("File '$name' terdeteksi, tetapi TeraBox menolak atau tidak mengirim URL unduhan. Link mungkin memerlukan verifikasi tambahan atau TeraBox sedang membatasi unduhan anonim.")
+            val files = parseShareInfo(infoText)
+            if (files.isEmpty()) {
+                error("File terdeteksi, tetapi TeraBox tidak memberikan URL unduhan langsung (dlink). Link mungkin memerlukan verifikasi tambahan atau format respons TeraBox berubah.")
             }
-            val ext = name.substringAfterLast('.', "")
-                .lowercase().takeIf { it.length in 1..8 && it.all(Char::isLetterOrDigit) } ?: "bin"
-            val size = item.optLong("size", -1L).takeIf { it > 0L }
-            val thumbs = item.optJSONObject("thumbs")
-            val thumbnail = sequenceOf("url3", "url2", "url1")
-                .mapNotNull { key -> thumbs?.optString(key)?.takeIf(::isSafeDirectUrl) }
-                .firstOrNull()
-            TeraBoxFile(name, direct, size, thumbnail, ext)
+            files
         }
     }
 
-    private fun requestShareDownloadUrl(
-        item: JSONObject,
-        shareId: String?,
-        uk: String?,
-        sign: String,
-        timestamp: String,
-        jsToken: String,
-        pageUrl: String,
-        cookies: String
-    ): String? {
-        val fsId = item.optString("fs_id").takeIf { it.matches(Regex("^\\d+$")) } ?: return null
-        if (shareId == null || uk == null || sign.isBlank() || timestamp.isBlank()) return null
-
-        val endpoint = okhttp3.HttpUrl.Builder()
-            .scheme("https")
-            .host("www.terabox.com")
-            .addPathSegments("share/download")
-            .addQueryParameter("app_id", "250528")
-            .addQueryParameter("web", "1")
-            .addQueryParameter("channel", "dubox")
-            .addQueryParameter("clienttype", "0")
-            .addQueryParameter("jsToken", jsToken)
-            .addQueryParameter("shareid", shareId)
-            .addQueryParameter("sign", sign)
-            .addQueryParameter("timestamp", timestamp)
-            .build()
-        val body = FormBody.Builder()
-            .add("product", "share")
-            .add("nozip", "0")
-            .add("fid_list", "[$fsId]")
-            .add("uk", uk)
-            .add("primaryid", shareId)
-            .build()
+    private fun getApiJsonText(url: String, pageUrl: String, cookies: String): String {
         val request = Request.Builder()
-            .url(endpoint)
+            .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
             .header("Referer", pageUrl)
-            .header("Content-Type", "application/x-www-form-urlencoded")
             .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
-            .post(body)
+            .get()
             .build()
-        return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                val json = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    ?: return@use null
-                if (json.optInt("errno", 0) != 0) return@use null
-                val payload = json.optJSONObject("data") ?: json
-                payload.optString("dlink").takeIf(::isSafeDirectUrl)
-            }
-        }.getOrNull()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Informasi tautan TeraBox gagal (HTTP ${response.code}).")
+            response.body?.string()?.takeIf(String::isNotBlank)
+                ?: error("Respons informasi tautan TeraBox kosong.")
+        }
     }
-
-    private fun decodeShareKey(value: String): String =
-        value.takeIf { it.isNotBlank() && it != "null" }
-            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
-            .orEmpty()
 
     fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
 
-    fun shareMetadataUrl(surl: String, jsToken: String) =
+    fun shareInfoUrl(surl: String, jsToken: String) =
         okhttp3.HttpUrl.Builder()
             .scheme("https")
             .host("www.terabox.com")
             .addPathSegments("api/shorturlinfo")
-            .addQueryParameter("app_id", "250528")
-            .addQueryParameter("web", "1")
-            .addQueryParameter("channel", "dubox")
-            .addQueryParameter("clienttype", "0")
-            .addQueryParameter("jsToken", jsToken)
-            .addQueryParameter("shorturl", surl)
-            .addQueryParameter("root", "1")
-            .build()
-            .toString()
-
-    fun shareListUrl(surl: String, jsToken: String) =
-        okhttp3.HttpUrl.Builder()
-            .scheme("https")
-            .host("www.terabox.com")
-            .addPathSegments("share/list")
             .addQueryParameter("app_id", "250528")
             .addQueryParameter("web", "1")
             .addQueryParameter("channel", "dubox")
