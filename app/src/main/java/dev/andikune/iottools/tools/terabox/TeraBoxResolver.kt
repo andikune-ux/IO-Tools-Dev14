@@ -193,11 +193,14 @@ object TeraBoxResolver {
             error("Tautan berbagi tidak berisi file yang dapat diunduh.")
         }
 
-        val shareId = apiJson.optString("shareid").takeIf { it.matches(Regex("^\\d+$")) }
-        val uk = sequenceOf(apiJson.optString("uk"), apiJson.optString("uk_str"))
+        val metadata = apiJson.optJSONObject("data")
+            ?: apiJson.optJSONObject("info")
+            ?: apiJson
+        val shareId = metadata.optString("shareid").takeIf { it.matches(Regex("^\\d+$")) }
+        val uk = sequenceOf(metadata.optString("uk"), metadata.optString("uk_str"))
             .firstOrNull { it.matches(Regex("^\\d+$")) }
-        val sign = apiJson.optString("sign")
-        val timestamp = apiJson.optString("timestamp")
+        val sign = metadata.optString("sign")
+        val timestamp = metadata.optString("timestamp")
         return fileEntries.mapIndexedNotNull { index, item ->
             val name = item.optString("server_filename")
                 .ifBlank { item.optString("filename") }
@@ -209,7 +212,6 @@ object TeraBoxResolver {
                     uk = uk,
                     sign = sign,
                     timestamp = timestamp,
-                    sekey = decodeShareKey(apiJson.optString("randsk")),
                     jsToken = jsToken,
                     pageUrl = pageUrl,
                     cookies = cookies
@@ -234,7 +236,6 @@ object TeraBoxResolver {
         uk: String?,
         sign: String,
         timestamp: String,
-        sekey: String,
         jsToken: String,
         pageUrl: String,
         cookies: String
@@ -254,14 +255,14 @@ object TeraBoxResolver {
             .addQueryParameter("shareid", shareId)
             .addQueryParameter("sign", sign)
             .addQueryParameter("timestamp", timestamp)
-            .addQueryParameter("type", "dlink")
+            .addQueryParameter("dp-logid", "0")
             .build()
         val body = FormBody.Builder()
             .add("product", "share")
+            .add("nozip", "0")
+            .add("fid_list", "[$fsId]")
             .add("uk", uk)
             .add("primaryid", shareId)
-            .add("fid_list", "[$fsId]")
-            .add("extra", JSONObject().put("sekey", sekey).toString())
             .build()
         val request = Request.Builder()
             .url(endpoint)
@@ -277,7 +278,9 @@ object TeraBoxResolver {
                 if (!response.isSuccessful) return@use null
                 val json = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
                     ?: return@use null
-                json.optString("dlink").takeIf(::isSafeDirectUrl)
+                if (json.optInt("errno", 0) != 0) return@use null
+                val payload = json.optJSONObject("data") ?: json
+                payload.optString("dlink").takeIf(::isSafeDirectUrl)
             }
         }.getOrNull()
     }
@@ -290,7 +293,7 @@ object TeraBoxResolver {
     fun sharePageUrl(surl: String) = "https://www.terabox.com/sharing/link?surl=$surl"
 
     fun shareInfoUrl(surl: String, jsToken: String) =
-        "https://www.terabox.com/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=1$surl&root=1&scene="
+        "https://www.terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
 
     fun isSafeDirectUrl(rawUrl: String): Boolean {
         val uri = parseUri(rawUrl) ?: return false
