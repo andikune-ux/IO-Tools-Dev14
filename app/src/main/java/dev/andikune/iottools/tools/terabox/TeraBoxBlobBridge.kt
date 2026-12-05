@@ -37,6 +37,7 @@ internal class TeraBoxBlobBridge(context: Context) {
             fileName = name.orEmpty().take(180).ifBlank { "terabox_file" }
             mimeType = mime.orEmpty().substringBefore(';').take(100).ifBlank { "application/octet-stream" }
             expectedSize = size?.toLongOrNull()?.coerceAtLeast(-1L) ?: -1L
+            if (expectedSize > 1_073_741_824L) throw IllegalArgumentException("Ukuran Blob melebihi batas 1 GB.")
             val file = File(cacheDir, "blob_${sequence.incrementAndGet()}.part")
             output = FileOutputStream(file)
             writingFile = file
@@ -57,6 +58,10 @@ internal class TeraBoxBlobBridge(context: Context) {
             val encoded = chunkBase64.orEmpty()
             if (encoded.length > 100_000) throw IllegalArgumentException("Potongan data terlalu besar.")
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            val currentLength = writingFile?.length() ?: 0L
+            if (currentLength + bytes.size > 1_073_741_824L ||
+                (expectedSize >= 0L && currentLength + bytes.size > expectedSize)
+            ) throw IllegalArgumentException("Ukuran data Blob melebihi ukuran yang dilaporkan.")
             stream.write(bytes)
             true
         } catch (error: Exception) {
@@ -76,6 +81,9 @@ internal class TeraBoxBlobBridge(context: Context) {
             output = null
             val file = writingFile ?: return false
             if (!file.isFile || file.length() <= 0L) throw IllegalStateException("Hasil Blob kosong.")
+            if (expectedSize >= 0L && file.length() != expectedSize) {
+                throw IllegalStateException("Transfer Blob tidak lengkap: ${file.length()} dari $expectedSize byte.")
+            }
             completedFile = file
             writingFile = null
             true
