@@ -73,18 +73,29 @@ internal object UpdateChecker {
         }
     }
 
+    internal data class PublishedReleaseVersion(val tagName: String, val draft: Boolean)
+
+    internal fun selectLatestPublishedVersion(releases: List<PublishedReleaseVersion>): String? =
+        releases.asSequence()
+            .filterNot { it.draft }
+            .filter { parseVersion(it.tagName.removePrefix("v").removePrefix("V")) != null }
+            .maxWithOrNull { first, second ->
+                compareVersions(
+                    first.tagName.removePrefix("v").removePrefix("V"),
+                    second.tagName.removePrefix("v").removePrefix("V")
+                )
+            }
+            ?.tagName
+
     internal fun selectLatestPublishedRelease(releases: JSONArray): JSONObject? {
         val candidates = (0 until releases.length())
             .mapNotNull { releases.optJSONObject(it) }
-            .filterNot { it.optBoolean("draft", true) }
-            .filter { parseVersion(it.optString("tag_name").removePrefix("v").removePrefix("V")) != null }
-
-        return candidates.maxWithOrNull { first, second ->
-            compareVersions(
-                first.optString("tag_name").removePrefix("v").removePrefix("V"),
-                second.optString("tag_name").removePrefix("v").removePrefix("V")
-            )
-        }
+        val latestTag = selectLatestPublishedVersion(
+            candidates.map {
+                PublishedReleaseVersion(it.optString("tag_name"), it.optBoolean("draft", true))
+            }
+        ) ?: return null
+        return candidates.firstOrNull { it.optString("tag_name") == latestTag }
     }
 
     private fun extractSection(body: String, heading: String, nextHeading: String): String {
