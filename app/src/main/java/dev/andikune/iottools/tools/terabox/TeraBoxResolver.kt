@@ -25,9 +25,19 @@ data class TeraBoxFile(
             "webp" -> "image/webp"
             "gif" -> "image/gif"
             "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
+            "m4a", "aac" -> "audio/mp4"
+            "ogg", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "mp4", "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
             "pdf" -> "application/pdf"
-            else -> "video/mp4"
+            "zip" -> "application/zip"
+            "apk" -> "application/vnd.android.package-archive"
+            "txt" -> "text/plain"
+            "html", "htm" -> "text/html"
+            else -> "application/octet-stream"
         }
 }
 
