@@ -142,7 +142,7 @@ object InstagramDownloaderService {
 
     private fun String.decode(): String = replace("\\/", "/").replace("\\u0026", "&")
         .replace("\\u003D", "=").replace("\\u002F", "/").replace("\\u003C", "<")
-        .replace("\\u003E", ">").replace("\\"", "\"").replace("\\\\", "\\")
+        .replace("\\u003E", ">").replace("&amp;", "&")
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
