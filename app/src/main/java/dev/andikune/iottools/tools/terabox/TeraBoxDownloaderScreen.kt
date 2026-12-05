@@ -99,6 +99,7 @@ fun TeraBoxDownloaderScreen() {
             isLoading = false
             result.onSuccess { data ->
                 fileResult = data
+                saveToolLinkHistory(context, "terabox", inputUrl, "File TeraBox — ${data.files.firstOrNull()?.fileName ?: "Share"}")
                 sharePassword = ""
                 statusLogs = statusLogs + "[SUCCESS] ${data.files.size} file berhasil di-resolve dalam ${elapsed}ms."
                 statusLogs = statusLogs + "[FILE] ${data.files.firstOrNull()?.fileName ?: "Tidak ada file"}"
@@ -204,7 +205,9 @@ fun TeraBoxDownloaderScreen() {
                     value = inputUrl,
                     onValueChange = { inputUrl = it.take(2048) },
                     label = "https://terabox.com/s/1..., 1024tera.com/s/... atau 1024terabox.com/s/...",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    historyScope = "terabox",
+                    historyTitle = "TeraBox"
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
