@@ -309,7 +309,7 @@ fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title:
     val prefs = toolLinkHistoryPreferences(context)
     val key = "history_${toolScope}"
     val entries = runCatching {
-        val array = org.json.JSONArray(prefs.getString(key, "[]"))
+        val array = org.json.JSONArray(prefs.getString(key, "[]").orEmpty())
         (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.let {
                 ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
@@ -331,7 +331,7 @@ fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title:
 
 private fun readToolLinkHistory(context: Context, toolScope: String): List<ToolLinkHistoryEntry> =
     runCatching {
-        val array = org.json.JSONArray(toolLinkHistoryPreferences(context).getString("history_${toolScope}", "[]"))
+        val array = org.json.JSONArray(toolLinkHistoryPreferences(context).getString("history_${toolScope}", "[]").orEmpty())
         (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.let {
                 ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
