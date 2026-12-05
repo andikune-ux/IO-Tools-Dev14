@@ -52,7 +52,6 @@ import dev.andikune.iottools.tools.pdf.PdfTools
 import dev.andikune.iottools.tools.privacy.PrivacyTools
 import dev.andikune.iottools.tools.qr.QrBarcodeTools
 import dev.andikune.iottools.tools.instagram.InstagramDownloaderScreen
-import dev.andikune.iottools.tools.terabox.TeraBoxDownloaderScreen
 import dev.andikune.iottools.tools.tiktok.TikTokDownloaderScreen
 import dev.andikune.iottools.tools.ucbrowser.UcMediaSnifferScreen
 import dev.andikune.iottools.tools.youtube.YouTubeDownloaderScreen
@@ -119,7 +118,6 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
     WHATSAPP_STATUS("Status WA", "Unduh foto & video Status WhatsApp", Icons.Default.Chat, AccentEmerald),
     YOUTUBE("YouTube Downloader", "Video MP4 720p/360p & Audio MP3", Icons.Default.VideoLibrary, AccentRose),
     INSTAGRAM("Instagram Reels", "Unduh Reels & Foto Resolusi Asli", Icons.Default.CameraAlt, AccentPurple),
-    TERABOX("TeraBox Direct", "Bypass Limit & Download Cloud File", Icons.Default.CloudSync, AccentAmber),
     UC_SNIFFER("UC Media Sniffer", "Ekstrak Link Video (MP4/M3U8) dari Web", Icons.Default.TravelExplore, AccentCyan),
     QR_BARCODE("QR & Barcode", "Generator, Code128, Scanner", Icons.Default.QrCode, AccentCyan),
     IMAGE("Studio Gambar", "Compress, Resize, Convert, EXIF", Icons.Default.Image, AccentCyan),
