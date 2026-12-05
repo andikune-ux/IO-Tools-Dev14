@@ -128,13 +128,31 @@ internal object UpdateChecker {
         return response.use {
             if (!it.isSuccessful) return@use ""
             val payload = it.body?.string()?.takeIf { raw -> raw.length <= 2_000_000 } ?: return@use ""
-            val commits = if (previousTag.isNullOrBlank()) {
+            var commits: JSONArray? = if (previousTag.isNullOrBlank()) {
                 runCatching { JSONArray(payload) }.getOrNull()
             } else {
                 runCatching { JSONObject(payload).optJSONArray("commits") }.getOrNull()
-            } ?: return@use ""
-            val entries = (0 until minOf(commits.length(), 40)).mapNotNull { index ->
-                val item = commits.optJSONObject(index) ?: return@mapNotNull null
+            }
+            var usedLatestHistoryFallback = false
+            if ((commits?.length() ?: 0) == 0 && !previousTag.isNullOrBlank()) {
+                val fallbackUrl = "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/commits?sha=$encodedLatest&per_page=30"
+                val fallbackRequest = Request.Builder()
+                    .url(fallbackUrl)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+                    .build()
+                val fallbackResponse = runCatching { client.newCall(fallbackRequest).execute() }.getOrNull()
+                commits = fallbackResponse?.use { fallback ->
+                    if (!fallback.isSuccessful) null else {
+                        val fallbackBody = fallback.body?.string()?.takeIf { raw -> raw.length <= 2_000_000 }
+                        fallbackBody?.let { runCatching { JSONArray(it) }.getOrNull() }
+                    }
+                }
+                usedLatestHistoryFallback = (commits?.length() ?: 0) > 0
+            }
+            val commitArray = commits ?: return@use ""
+            val entries = (0 until minOf(commitArray.length(), 40)).mapNotNull { index ->
+                val item = commitArray.optJSONObject(index) ?: return@mapNotNull null
                 val commit = item.optJSONObject("commit") ?: return@mapNotNull null
                 val message = commit.optString("message").trim()
                 if (message.isBlank()) return@mapNotNull null
@@ -151,8 +169,13 @@ internal object UpdateChecker {
                     }
                 }
             }
+            val heading = if (usedLatestHistoryFallback) {
+                "Tidak ada commit baru dibanding rilis sebelumnya. Commit terakhir yang tercatat di GitHub:"
+            } else {
+                "Riwayat commit diambil otomatis dari GitHub:"
+            }
             if (entries.isEmpty()) "" else
-                ("Riwayat commit diambil otomatis dari GitHub:\n\n" + entries.joinToString("\n\n")).take(18_000)
+                ("$heading\n\n" + entries.joinToString("\n\n")).take(18_000)
         }
     }
 
