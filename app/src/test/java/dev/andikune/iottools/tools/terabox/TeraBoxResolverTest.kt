@@ -64,5 +64,8 @@ class TeraBoxResolverTest {
         assertFalse(TeraBoxResolver.isSafeDirectUrl("https://download.terabox.com.evil.test/file"))
         assertFalse(TeraBoxResolver.isSafeDirectUrl("https://user:pass@download.terabox.com/file"))
         assertTrue(TeraBoxResolver.isSafeDirectUrl("https://download.terabox.com/file"))
+        assertTrue(TeraBoxResolver.isSafeDirectUrl("https://dm-data.teraboxlink.com/download/file"))
+        assertTrue(TeraBoxResolver.isSafeDirectUrl("https://download.1024tera.com/file"))
+        assertFalse(TeraBoxResolver.isSafeDirectUrl("https://evil-example.com/file"))
     }
 }
