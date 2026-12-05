@@ -45,7 +45,7 @@ data class TeraBoxFile(
 object TeraBoxResolver {
     private val supportedHosts = setOf(
         "terabox.com", "terabox.app", "1024terabox.com", "teraboxapp.com",
-        "teraboxlink.com", "terasharelink.com", "teraboxshare.com",
+        "teraboxlink.com", "terasharelink.com", "teraboxshare.com", "1024tera.com",
         "4funbox.com", "mirrobox.com", "nephobox.com", "momerybox.com",
         "tibibox.com", "freeterabox.com", "terafileshare.com"
     )
@@ -194,7 +194,8 @@ object TeraBoxResolver {
         }
 
         val shareId = apiJson.optString("shareid").takeIf { it.matches(Regex("^\\d+$")) }
-        val uk = apiJson.optString("uk").takeIf { it.matches(Regex("^\\d+$")) }
+        val uk = sequenceOf(apiJson.optString("uk"), apiJson.optString("uk_str"))
+            .firstOrNull { it.matches(Regex("^\\d+$")) }
         val sign = apiJson.optString("sign")
         val timestamp = apiJson.optString("timestamp")
         return fileEntries.mapIndexedNotNull { index, item ->
@@ -214,7 +215,7 @@ object TeraBoxResolver {
                     cookies = cookies
                 )
             if (direct == null) {
-                error("File '$name' ditemukan, tetapi TeraBox tidak memberikan tautan unduhan langsung.")
+                error("File '$name' terdeteksi, tetapi TeraBox menolak atau tidak mengirim URL unduhan. Link mungkin memerlukan verifikasi tambahan atau TeraBox sedang membatasi unduhan anonim.")
             }
             val ext = name.substringAfterLast('.', "")
                 .lowercase().takeIf { it.length in 1..8 && it.all(Char::isLetterOrDigit) } ?: "bin"
@@ -297,9 +298,7 @@ object TeraBoxResolver {
         return uri.scheme.equals("https", true) && uri.userInfo == null &&
             (uri.port == -1 || uri.port == 443) && host.contains('.') &&
             !host.matches(Regex("^[0-9.]+$")) &&
-            (host.endsWith(".terabox.com") || host.endsWith(".1024tera.com") ||
-                host.endsWith(".dubox.com") || host == "terabox.com" ||
-                host == "1024terabox.com")
+            supportedHosts.any { host == it || host.endsWith(".$it") }
     }
 
     fun isImageExtension(extension: String) = extension.lowercase() in imageExtensions
