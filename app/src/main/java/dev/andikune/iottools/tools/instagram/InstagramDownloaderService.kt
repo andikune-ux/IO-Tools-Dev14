@@ -54,6 +54,15 @@ object InstagramDownloaderService {
         return "https://www.instagram.com/$type/$code/"
     }
 
+    fun isVideoMediaFormat(format: String?, extension: String): Boolean {
+        val codec = format?.trim()?.lowercase().orEmpty()
+        if (codec.isNotEmpty()) return codec !in setOf("none", "unknown", "image")
+        return extension.trim().lowercase().removePrefix(".") in setOf("mp4", "m4v", "mov", "webm")
+    }
+
+    fun isImageMediaFormat(extension: String): Boolean =
+        extension.trim().lowercase().removePrefix(".") in setOf("jpg", "jpeg", "png", "webp", "avif")
+
     fun isAllowedMediaUrl(rawUrl: String): Boolean {
         if (rawUrl.isBlank() || rawUrl.length > 8192) return false
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
