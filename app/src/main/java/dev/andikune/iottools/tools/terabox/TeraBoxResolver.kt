@@ -1,0 +1,207 @@
+package dev.andikune.iottools.tools.terabox
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+
+data class TeraBoxFile(
+    val name: String,
+    val directUrl: String,
+    val sizeBytes: Long?,
+    val thumbnailUrl: String?,
+    val extension: String
+) {
+    val mimeType: String
+        get() = when (extension.lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "pdf" -> "application/pdf"
+            else -> "video/mp4"
+        }
+}
+
+object TeraBoxResolver {
+    private val supportedHosts = setOf(
+        "terabox.com", "terabox.app", "1024terabox.com", "teraboxapp.com",
+        "teraboxlink.com", "terasharelink.com", "teraboxshare.com",
+        "4funbox.com", "mirrobox.com", "nephobox.com", "momerybox.com",
+        "tibibox.com", "freeterabox.com", "terafileshare.com"
+    )
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "heic")
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    fun isSupportedUrl(rawUrl: String): Boolean {
+        val uri = parseUri(rawUrl) ?: return false
+        val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
+        return supportedHosts.any { host == it || host.endsWith(".$it") } &&
+            extractSurl(rawUrl) != null
+    }
+
+    fun extractSurl(rawUrl: String): String? {
+        val uri = parseUri(rawUrl) ?: return null
+        val querySurl = uri.rawQuery.orEmpty().split('&').firstNotNullOfOrNull { part ->
+            val key = part.substringBefore('=')
+            if (key.equals("surl", true)) {
+                runCatching { URLDecoder.decode(part.substringAfter('=', ""), "UTF-8") }.getOrNull()
+            } else null
+        }
+        val value = querySurl?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{3,128}$")) }
+            ?: Regex("/s/([A-Za-z0-9_-]{3,128})").find(uri.path.orEmpty())?.groupValues?.get(1)
+                ?.let { if (it.startsWith("1") && it.length > 3) it.drop(1) else it }
+        return value?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{3,128}$")) }
+    }
+
+    fun extractJsToken(html: String): String? {
+        val patterns = listOf(
+            Regex("""jsToken["']?\s*[:=]\s*["']([0-9A-Fa-f]{16,})["']"""),
+            Regex("""jsToken%22%3A%22([0-9A-Fa-f]{16,})%22"""),
+            Regex("""fn%28%22([0-9A-Fa-f]{16,})%22%29"""),
+            Regex("""fn\("([0-9A-Fa-f]{16,})"\)""")
+        )
+        return patterns.firstNotNullOfOrNull { it.find(html)?.groupValues?.get(1) }
+    }
+
+    fun parseShareInfo(json: String): List<TeraBoxFile> {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val entries = findList(root) ?: return emptyList()
+        return buildList {
+            for (index in 0 until entries.length()) {
+                val item = entries.optJSONObject(index) ?: continue
+                if (item.optInt("isdir", 0) == 1) continue
+                val directUrl = item.optString("dlink").takeIf(::isSafeDirectUrl) ?: continue
+                val name = item.optString("server_filename")
+                    .ifBlank { item.optString("filename") }
+                    .ifBlank { "terabox_file_${index + 1}" }
+                val ext = name.substringAfterLast('.', "").lowercase()
+                    .takeIf { it.length in 1..8 && it.all(Char::isLetterOrDigit) } ?: "mp4"
+                val size = item.optLong("size", -1L).takeIf { it > 0L }
+                val thumbs = item.optJSONObject("thumbs")
+                val thumbnail = sequenceOf("url3", "url2", "url1")
+                    .mapNotNull { key -> thumbs?.optString(key)?.takeIf(::isSafeDirectUrl) }
+                    .firstOrNull()
+                add(TeraBoxFile(name, directUrl, size, thumbnail, ext))
+            }
+        }
+    }
+
+    suspend fun resolve(rawUrl: String): Result<List<TeraBoxFile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(isSupportedUrl(rawUrl)) {
+                "Link TeraBox tidak valid atau domain belum didukung. Gunakan link berbagi /s/..."
+            }
+            val surl = extractSurl(rawUrl) ?: error("Kode berbagi TeraBox tidak ditemukan.")
+            val pageUrl = sharePageUrl(surl)
+            val pageRequest = Request.Builder()
+                .url(pageUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Referer", "https://www.terabox.com/")
+                .get()
+                .build()
+            val pageHtml = client.newCall(pageRequest).execute().use { response ->
+                if (!response.isSuccessful) error("Halaman berbagi TeraBox gagal dibuka (HTTP ${response.code}).")
+                response.body?.string()?.takeIf(String::isNotBlank)
+                    ?: error("Halaman berbagi TeraBox kosong.")
+            }
+            val token = extractJsToken(pageHtml)
+                ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
+            val cookies = clientCookieHeader(pageUrl)
+            val apiRequest = Request.Builder()
+                .url(shareInfoUrl(surl, token))
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Referer", pageUrl)
+                .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
+                .get()
+                .build()
+            val responseText = client.newCall(apiRequest).execute().use { response ->
+                if (!response.isSuccessful) error("API TeraBox mengembalikan HTTP ${response.code}.")
+                response.body?.string()?.takeIf(String::isNotBlank)
+                    ?: error("Respons daftar file TeraBox kosong.")
+            }
+            val parsed = parseShareInfo(responseText)
+            if (parsed.isEmpty()) {
+                val errno = runCatching { JSONObject(responseText).optInt("errno", 0) }.getOrDefault(0)
+                if (errno != 0) error("TeraBox menolak link (kode $errno). Link mungkin privat, terkunci, atau perlu verifikasi.")
+                error("Tidak ada file yang dapat diunduh. Folder dan tautan yang memerlukan kata sandi belum didukung.")
+            }
+            parsed
+        }
+    }
+
+    fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
+
+    fun shareInfoUrl(surl: String, jsToken: String) =
+        "https://www.terabox.com/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
+
+    fun isSafeDirectUrl(rawUrl: String): Boolean {
+        val uri = parseUri(rawUrl) ?: return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        return uri.scheme.equals("https", true) && uri.userInfo == null &&
+            (uri.port == -1 || uri.port == 443) && host.contains('.') &&
+            !host.matches(Regex("^[0-9.]+$")) &&
+            (host.endsWith(".terabox.com") || host.endsWith(".1024tera.com") ||
+                host.endsWith(".dubox.com") || host == "terabox.com" ||
+                host == "1024terabox.com")
+    }
+
+    fun isImageExtension(extension: String) = extension.lowercase() in imageExtensions
+
+    fun formatSize(bytes: Long?): String {
+        if (bytes == null || bytes <= 0L) return "Ukuran tidak diketahui"
+        val mb = bytes / 1024.0 / 1024.0
+        return if (mb >= 1024) String.format("%.2f GB", mb / 1024.0)
+        else if (mb >= 1) String.format("%.1f MB", mb)
+        else String.format("%.0f KB", bytes / 1024.0)
+    }
+
+    private fun findList(root: JSONObject): JSONArray? {
+        root.optJSONArray("list")?.let { return it }
+        root.optJSONObject("data")?.optJSONArray("list")?.let { return it }
+        root.optJSONObject("data")?.optJSONObject("info")?.optJSONArray("list")?.let { return it }
+        return null
+    }
+
+    private fun parseUri(rawUrl: String): URI? {
+        val clean = rawUrl.trim()
+        if (clean.isBlank() || clean.length > 2048 || clean.any(Char::isISOControl)) return null
+        val candidate = if ("://" in clean) clean else "https://$clean"
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.userInfo != null ||
+            (uri.port != -1 && uri.port !in 1..65535)) return null
+        return uri
+    }
+
+    // The page and API requests are intentionally isolated. OkHttp's default cookie jar
+    // does not persist cookies, so capture the share-page cookies from the response.
+    private fun clientCookieHeader(pageUrl: String): String {
+        val request = Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT).get().build()
+        return client.newCall(request).execute().use { response ->
+            response.headers.values("Set-Cookie")
+                .mapNotNull { runCatching { Cookie.parse(response.request.url, it) }.getOrNull() }
+                .joinToString("; ") { "${it.name}=${it.value}" }
+        }
+    }
+}
