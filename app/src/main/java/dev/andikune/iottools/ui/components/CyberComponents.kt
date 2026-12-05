@@ -382,21 +382,23 @@ fun CyberTextField(
         singleLine = singleLine,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                trailingIcon?.invoke()
-                if (historyScope != null) {
-                    IconButton(onClick = { historyRevision++; showHistory = true }) {
-                        Icon(Icons.Default.History, contentDescription = "Riwayat link", tint = PrimaryIndigoLight)
+        trailingIcon = if (trailingIcon != null || historyScope != null || value.isNotEmpty()) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailingIcon?.invoke()
+                    if (historyScope != null) {
+                        IconButton(onClick = { historyRevision++; showHistory = true }) {
+                            Icon(Icons.Default.History, contentDescription = "Riwayat link", tint = PrimaryIndigoLight)
+                        }
                     }
-                }
-                if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Hapus isi kolom", tint = TextSecondary)
+                    if (value.isNotEmpty()) {
+                        IconButton(onClick = { onValueChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus isi kolom", tint = TextSecondary)
+                        }
                     }
                 }
             }
-        },
+        } else null,
         shape = RoundedCornerShape(12.dp),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
         colors = OutlinedTextFieldDefaults.colors(
