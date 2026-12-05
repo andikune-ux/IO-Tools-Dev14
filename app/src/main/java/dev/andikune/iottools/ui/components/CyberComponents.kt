@@ -300,57 +300,101 @@ fun CyberSecondaryButton(
  */
 private data class ToolLinkHistoryEntry(val url: String, val title: String, val savedAt: Long)
 
-private fun toolLinkHistoryPreferences(context: Context) =
-    context.getSharedPreferences("tool_link_history_v1", Context.MODE_PRIVATE)
+/**
+ * Riwayat disimpan sebagai satu berkas atomik di filesDir agar penulisan tidak
+ * meninggalkan JSON setengah jadi ketika aplikasi ditutup saat proses simpan.
+ * Data SharedPreferences versi lama dimigrasikan otomatis dan tidak dihapus.
+ */
+private object ToolLinkHistoryStore {
+    private const val LEGACY_PREFERENCES = "tool_link_history_v1"
+    private const val HISTORY_FILE = "tool_link_history.json"
+    private val lock = Any()
 
-fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title: String) {
-    val cleanUrl = url.trim()
-    if (cleanUrl.isBlank() || !cleanUrl.startsWith("http", ignoreCase = true)) return
-    val prefs = toolLinkHistoryPreferences(context)
-    val key = "history_${toolScope}"
-    val entries = runCatching {
-        val array = org.json.JSONArray(prefs.getString(key, "[]").orEmpty())
-        (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let {
-                ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
+    private fun readAll(context: Context): org.json.JSONObject {
+        val atomicFile = android.util.AtomicFile(context.getFileStreamPath(HISTORY_FILE))
+        if (atomicFile.baseFile.exists()) {
+            runCatching {
+                atomicFile.openRead().bufferedReader(Charsets.UTF_8).use {
+                    return org.json.JSONObject(it.readText())
+                }
             }
         }
-    }.getOrDefault(emptyList())
-    val updated = listOf(ToolLinkHistoryEntry(cleanUrl, title, System.currentTimeMillis())) +
-        entries.filterNot { it.url.equals(cleanUrl, ignoreCase = true) }
-    val array = org.json.JSONArray()
-    updated.take(50).forEach { entry ->
-        array.put(org.json.JSONObject().apply {
-            put("url", entry.url)
-            put("title", entry.title)
-            put("savedAt", entry.savedAt)
-        })
-    }
-    prefs.edit().putString(key, array.toString()).apply()
-}
 
-private fun readToolLinkHistory(context: Context, toolScope: String): List<ToolLinkHistoryEntry> =
-    runCatching {
-        val array = org.json.JSONArray(toolLinkHistoryPreferences(context).getString("history_${toolScope}", "[]").orEmpty())
+        // Migrasi semua riwayat tool lama, bukan hanya tool yang sedang dibuka.
+        val legacy = context.getSharedPreferences(LEGACY_PREFERENCES, Context.MODE_PRIVATE)
+        val migrated = org.json.JSONObject()
+        legacy.all.forEach { (key, value) ->
+            if (key.startsWith("history_") && value is String) {
+                runCatching { migrated.put(key.removePrefix("history_"), org.json.JSONArray(value)) }
+            }
+        }
+        if (migrated.length() > 0) runCatching { writeAll(context, migrated) }
+        return migrated
+    }
+
+    private fun writeAll(context: Context, data: org.json.JSONObject) {
+        val atomicFile = android.util.AtomicFile(context.getFileStreamPath(HISTORY_FILE))
+        val stream = atomicFile.startWrite()
+        try {
+            stream.write(data.toString().toByteArray(Charsets.UTF_8))
+            stream.flush()
+            atomicFile.finishWrite(stream)
+        } catch (error: Throwable) {
+            atomicFile.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun toEntries(array: org.json.JSONArray): List<ToolLinkHistoryEntry> =
         (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.let {
                 ToolLinkHistoryEntry(it.optString("url"), it.optString("title"), it.optLong("savedAt"))
             }?.takeIf { it.url.isNotBlank() }
         }
-    }.getOrDefault(emptyList())
+
+    private fun toJson(entries: List<ToolLinkHistoryEntry>) = org.json.JSONArray().apply {
+        entries.forEach { entry ->
+            put(org.json.JSONObject().apply {
+                put("url", entry.url)
+                put("title", entry.title)
+                put("savedAt", entry.savedAt)
+            })
+        }
+    }
+
+    fun read(context: Context, toolScope: String): List<ToolLinkHistoryEntry> = synchronized(lock) {
+        runCatching { toEntries(readAll(context).optJSONArray(toolScope) ?: org.json.JSONArray()) }
+            .getOrDefault(emptyList())
+    }
+
+    fun save(context: Context, toolScope: String, url: String, title: String) = synchronized(lock) {
+        val data = readAll(context)
+        val current = toEntries(data.optJSONArray(toolScope) ?: org.json.JSONArray())
+        val updated = listOf(ToolLinkHistoryEntry(url, title, System.currentTimeMillis())) +
+            current.filterNot { it.url.equals(url, ignoreCase = true) }
+        data.put(toolScope, toJson(updated.take(50)))
+        writeAll(context, data)
+    }
+
+    fun delete(context: Context, toolScope: String, url: String) = synchronized(lock) {
+        val data = readAll(context)
+        val current = toEntries(data.optJSONArray(toolScope) ?: org.json.JSONArray())
+        data.put(toolScope, toJson(current.filterNot { it.url == url }))
+        writeAll(context, data)
+    }
+}
+
+fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title: String) {
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank() || !cleanUrl.startsWith("http", ignoreCase = true)) return
+    runCatching { ToolLinkHistoryStore.save(context.applicationContext, toolScope, cleanUrl, title) }
+}
+
+private fun readToolLinkHistory(context: Context, toolScope: String): List<ToolLinkHistoryEntry> =
+    ToolLinkHistoryStore.read(context.applicationContext, toolScope)
 
 private fun deleteToolLinkHistoryEntry(context: Context, toolScope: String, url: String) {
-    val prefs = toolLinkHistoryPreferences(context)
-    val current = readToolLinkHistory(context, toolScope).filterNot { it.url == url }
-    val array = org.json.JSONArray()
-    current.forEach { entry ->
-        array.put(org.json.JSONObject().apply {
-            put("url", entry.url)
-            put("title", entry.title)
-            put("savedAt", entry.savedAt)
-        })
-    }
-    prefs.edit().putString("history_${toolScope}", array.toString()).apply()
+    ToolLinkHistoryStore.delete(context.applicationContext, toolScope, url)
 }
 
 @Composable
