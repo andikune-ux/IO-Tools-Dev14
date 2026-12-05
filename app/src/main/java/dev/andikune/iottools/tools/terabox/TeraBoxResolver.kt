@@ -64,12 +64,12 @@ object TeraBoxResolver {
                         cookieStore.removeAll {
                             it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path
                         }
-                        if (!cookie.hasExpired()) cookieStore.add(cookie)
+                        if (cookie.expiresAt > System.currentTimeMillis()) cookieStore.add(cookie)
                     }
                 }
 
                 override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                    cookieStore.removeAll { it.hasExpired() }
+                    cookieStore.removeAll { it.expiresAt <= System.currentTimeMillis() }
                     return cookieStore.filter { it.matches(url) }
                 }
             })
