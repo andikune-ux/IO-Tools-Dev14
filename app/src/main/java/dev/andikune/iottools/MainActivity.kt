@@ -149,6 +149,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
 
     val developerPreferences = remember { context.getSharedPreferences("idtools_developer_preferences", Context.MODE_PRIVATE) }
     var developerModeEnabled by remember { mutableStateOf(developerPreferences.getBoolean("dev_mode_enabled", false)) }
+    var updateDialogVisible by remember { mutableStateOf(false) }
     var showDeveloperSettings by rememberSaveable { mutableStateOf(false) }
 
     val appContent: @Composable () -> Unit = {
@@ -185,7 +186,9 @@ fun MainAppScreen(initialCrashLog: String? = null) {
             navigationStateHolder.SaveableStateProvider(key = "navigation-tab-${currentTab.name}") {
                 when (currentTab) {
                     MainNavigationTab.DASHBOARD -> {
-                        DeviceCommandCenterScreen()
+                        DeviceCommandCenterScreen(
+                            onUpdateDialogVisibility = { updateDialogVisible = it }
+                        )
                     }
 
                     MainNavigationTab.WEB_TO_APK -> {
@@ -232,9 +235,11 @@ fun MainAppScreen(initialCrashLog: String? = null) {
     }
     }
 
-    if (developerModeEnabled) {
+    if (developerModeEnabled && !updateDialogVisible) {
         SelectionContainer { appContent() }
     } else {
+        // Global text selection is paused while the update dialog is visible.
+        // The dialog provides an explicit copy action to avoid Compose dialog selection crashes.
         appContent()
     }
 
