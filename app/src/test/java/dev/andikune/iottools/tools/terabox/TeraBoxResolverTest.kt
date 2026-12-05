@@ -24,14 +24,16 @@ class TeraBoxResolverTest {
     }
 
     @Test
-    fun buildsCurrentPublicShareListEndpoint() {
+    fun buildsOfficialPublicShareMetadataEndpoint() {
         val url = TeraBoxResolver.shareInfoUrl("AbCdEf123", "abcdef0123456789")
-        assertTrue(url.startsWith("https://www.terabox.com/share/list?"))
+        assertTrue(url.startsWith("https://www.terabox.com/api/shorturlinfo?"))
         assertTrue(url.contains("app_id=250528"))
         assertTrue(url.contains("jsToken=abcdef0123456789"))
-        assertTrue(url.contains("shorturl=AbCdEf123"))
-        assertTrue(url.endsWith("root=1"))
-        assertFalse(url.contains("/api/shorturlinfo"))
+        assertTrue(url.contains("shorturl=1AbCdEf123"))
+        assertTrue(url.contains("root=1"))
+        assertTrue(url.endsWith("scene="))
+        assertEquals("https://www.terabox.com/sharing/link?surl=AbCdEf123", TeraBoxResolver.sharePageUrl("AbCdEf123"))
+        assertFalse(url.contains("/share/list"))
     }
 
     @Test
