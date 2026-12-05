@@ -1,5 +1,6 @@
 package dev.andikune.iottools.tools.terabox
 
+import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
@@ -23,7 +24,7 @@ import java.util.Base64
 import java.util.Locale
 import kotlin.coroutines.resume
 
-data class TeraBoxFile(val name: String, val directUrl: String, val sizeBytes: Long?, val thumbnailUrl: String?, val extension: String) {
+data class TeraBoxFile(val name: String, val directUrl: String, val sizeBytes: Long?, val thumbnailUrl: String?, val extension: String, val localFile: java.io.File? = null) {
     val mimeType: String get() = when (extension.lowercase(Locale.ROOT)) {
         "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"
         "mp3" -> "audio/mpeg"; "m4a", "aac" -> "audio/mp4"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"
@@ -91,8 +92,56 @@ object TeraBoxResolver {
           target = all.find(e => label(e).toLowerCase().includes('download now (working)'));
           if (target) window.__nsioWorkingClicked = true;
         }
-        if (target) { target.click(); return 'clicked:' + label(target); }
+        if (target) {
+          if (/finished downloading/i.test(text) && !window.__nsioBlobHook) {
+            const originalCreate = URL.createObjectURL.bind(URL);
+            window.__nsioBlobQueue = [];
+            URL.createObjectURL = function(blob) {
+              if (blob instanceof Blob && blob.size > 0) {
+                window.__nsioBlobQueue.push({blob:blob, name:(target.getAttribute('download') || '')});
+              }
+              return originalCreate(blob);
+            };
+            window.__nsioBlobHook = true;
+          }
+          target.click();
+          return 'clicked:' + label(target);
+        }
         return 'not-ready';
+      })()
+    """
+
+    private const val CAPTURE_BLOB = """
+      (function() {
+        if (window.__nsioBlobCaptureStarted || !window.__nsioBlobQueue || !window.__nsioBlobQueue.length) return 'waiting';
+        const item = window.__nsioBlobQueue.find(x => x && x.blob instanceof Blob && x.blob.size > 0);
+        if (!item || !window.NSIOBlobBridge) return 'waiting';
+        window.__nsioBlobCaptureStarted = true;
+        (async function() {
+          try {
+            const blob = item.blob;
+            const name = item.name || document.querySelector('a[download]')?.getAttribute('download') || 'terabox_file';
+            if (!window.NSIOBlobBridge.begin(name, blob.type || 'application/octet-stream', String(blob.size))) {
+              throw new Error('Penyimpanan sementara gagal dimulai.');
+            }
+            const reader = blob.stream().getReader();
+            while (true) {
+              const part = await reader.read();
+              if (part.done) break;
+              const bytes = part.value;
+              let binary = '';
+              for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+              }
+              if (!window.NSIOBlobBridge.append(btoa(binary))) throw new Error('Transfer potongan Blob gagal.');
+            }
+            if (!window.NSIOBlobBridge.finish()) throw new Error('File Blob gagal diselesaikan.');
+            window.__nsioBlobCaptureDone = true;
+          } catch (error) {
+            window.__nsioBlobCaptureError = String(error && error.message || error);
+          }
+        })();
+        return 'started';
       })()
     """
 
@@ -131,10 +180,12 @@ object TeraBoxResolver {
 
     fun buildResolverUrl(raw: String) = "https://" + RESOLVER_HOST + "/download?l=" + URLEncoder.encode(raw.trim(), "UTF-8")
 
-    suspend fun resolve(webView: WebView, raw: String): Result<List<TeraBoxFile>> = withContext(Dispatchers.Main.immediate) {
+    suspend fun resolve(webView: WebView, raw: String, context: Context): Result<List<TeraBoxFile>> = withContext(Dispatchers.Main.immediate) {
         try {
             require(isSupportedUrl(raw)) { "Link berbagi TeraBox tidak valid atau domain belum didukung." }
             configure(webView)
+            val blobBridge = TeraBoxBlobBridge(context.applicationContext)
+            webView.addJavascriptInterface(blobBridge, "NSIOBlobBridge")
             var loaded = false
             var pageError: String? = null
             var captured: TeraBoxFile? = null
@@ -201,6 +252,28 @@ object TeraBoxResolver {
                                             if (verifyCandidate(candidate)) return@withTimeout listOf(candidate)
                                         }
                                         evaluate(webView, CLICK_BUTTON)
+                                        evaluate(webView, CAPTURE_BLOB)
+                                        blobBridge.completedFile?.let { file ->
+                                            val safeName = MediaNameSanitizer.sanitize(blobBridge.fileName, "terabox_file")
+                                            val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                                                .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+                                                ?: when (blobBridge.mimeType.lowercase(Locale.ROOT)) {
+                                                    "video/mp4" -> "mp4"
+                                                    "video/webm" -> "webm"
+                                                    "audio/mpeg" -> "mp3"
+                                                    "image/jpeg" -> "jpg"
+                                                    "image/png" -> "png"
+                                                    else -> "bin"
+                                                }
+                                            return@withTimeout listOf(TeraBoxFile(
+                                                name = if (safeName.contains('.')) safeName else "$safeName.$extension",
+                                                directUrl = "",
+                                                sizeBytes = file.length(),
+                                                thumbnailUrl = null,
+                                                extension = extension,
+                                                localFile = file
+                                            ))
+                                        }
                                     }
                                 }
                             }
@@ -210,9 +283,13 @@ object TeraBoxResolver {
                     @Suppress("UNREACHABLE_CODE")
                     emptyList<TeraBoxFile>()
                 }
+                webView.removeJavascriptInterface("NSIOBlobBridge")
+                blobBridge.close()
                 Result.success(files)
             } catch (_: TimeoutCancellationException) {
-                Result.failure(IllegalStateException(lastCandidateError ?: "TeraDownloader tidak menghasilkan URL unduhan dalam 180 detik. Struktur halaman mungkin berubah atau layanan tidak tersedia."))
+                webView.removeJavascriptInterface("NSIOBlobBridge")
+                blobBridge.close()
+                Result.failure(IllegalStateException(blobBridge.failure ?: lastCandidateError ?: "TeraDownloader tidak menghasilkan file akhir dalam 180 detik. Pastikan proses Fast Download selesai dan tombol unduhan akhir menghasilkan file yang didukung."))
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -251,9 +328,8 @@ object TeraBoxResolver {
             val name = sequenceOf(suggested, label, fallbackName).mapNotNull { it?.trim()?.takeIf { s -> s.isNotBlank() && s.length <= 180 && !s.equals("download",true) && !s.equals("unduh",true) } }.firstOrNull() ?: fileNameFromUrl(url)
             result[url] = fileFromUrl(url, null, null, null, name)
         }
-        if (text.contains("Finished Downloading", ignoreCase = true)) {
-            extractFastDownloadTarget(location)?.let { target -> add(target, null, fastName) }
-        }
+        // The fastdl .vdo target is an encrypted intermediate input, never a final media file.
+        // Only a verified direct media URL or the final browser Blob may become a result.
         for (i in 0 until links.length()) {
             val x = links.optJSONObject(i) ?: continue
             add(x.optString("href"), x.optString("text"), x.optString("download"))
