@@ -361,8 +361,8 @@ object TeraBoxResolver {
         val hasDownloadRoute = segments.any { it in setOf("file", "download", "dlink", "stream", "downloadfile") }
         val queryKeys = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=').lowercase(Locale.ROOT) }.toSet()
         val hasDownloadParameter = queryKeys.any { it in setOf("dlink", "download", "filename", "file_name") }
-        val encryptedWorkerFile = isTerafileWorker && path.endsWith(".vdo")
-        return hasFileExtension || hasDownloadRoute || hasDownloadParameter || encryptedWorkerFile
+        // TeraDownloader .vdo URLs are encrypted intermediate inputs, not downloadable media.
+        return hasFileExtension || hasDownloadRoute || hasDownloadParameter
     }
 
     private fun extractFastDownloadTarget(raw: String): String? {
