@@ -49,6 +49,7 @@ object InstagramDownloaderService {
             host !in setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am")) return null
         val parts = uri.path.orEmpty().split('/').filter(String::isNotBlank)
         val i = parts.indexOfFirst { it in setOf("p", "reel", "reels", "tv") }
+        if (i < 0) return null
         val code = parts.getOrNull(i + 1)?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]+$")) } ?: return null
         val type = if (parts[i] == "reels") "reel" else parts[i]
         return "https://www.instagram.com/$type/$code/"
