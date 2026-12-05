@@ -120,14 +120,17 @@ object TeraBoxResolver {
                 .header("Referer", "https://www.terabox.com/")
                 .get()
                 .build()
-            val pageHtml = client.newCall(pageRequest).execute().use { response ->
+            val (pageHtml, cookies) = client.newCall(pageRequest).execute().use { response ->
                 if (!response.isSuccessful) error("Halaman berbagi TeraBox gagal dibuka (HTTP ${response.code}).")
-                response.body?.string()?.takeIf(String::isNotBlank)
+                val html = response.body?.string()?.takeIf(String::isNotBlank)
                     ?: error("Halaman berbagi TeraBox kosong.")
+                val cookieHeader = response.headers.values("Set-Cookie")
+                    .mapNotNull { runCatching { Cookie.parse(response.request.url, it) }.getOrNull() }
+                    .joinToString("; ") { "${it.name}=${it.value}" }
+                html to cookieHeader
             }
             val token = extractJsToken(pageHtml)
                 ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
-            val cookies = clientCookieHeader(pageUrl)
             val apiRequest = Request.Builder()
                 .url(shareInfoUrl(surl, token))
                 .header("User-Agent", USER_AGENT)
@@ -194,14 +197,4 @@ object TeraBoxResolver {
         return uri
     }
 
-    // The page and API requests are intentionally isolated. OkHttp's default cookie jar
-    // does not persist cookies, so capture the share-page cookies from the response.
-    private fun clientCookieHeader(pageUrl: String): String {
-        val request = Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT).get().build()
-        return client.newCall(request).execute().use { response ->
-            response.headers.values("Set-Cookie")
-                .mapNotNull { runCatching { Cookie.parse(response.request.url, it) }.getOrNull() }
-                .joinToString("; ") { "${it.name}=${it.value}" }
-        }
-    }
 }
