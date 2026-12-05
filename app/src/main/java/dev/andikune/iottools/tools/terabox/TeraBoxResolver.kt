@@ -3,6 +3,7 @@ package dev.andikune.iottools.tools.terabox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -170,12 +171,111 @@ object TeraBoxResolver {
                     else if (errno == 4000023 || errno == 450016) append(" Token halaman berbagi kedaluwarsa; coba ambil ulang link.")
                 })
             }
-            val parsed = parseShareInfo(responseText)
-            if (parsed.isEmpty()) {
-                error("Tidak ada file langsung pada halaman berbagi. Folder dan tautan yang memerlukan kata sandi belum didukung.")
-            }
-            parsed
+            resolveShareFiles(apiJson, token, pageUrl, cookies)
         }
+    }
+
+    private fun resolveShareFiles(
+        apiJson: JSONObject,
+        jsToken: String,
+        pageUrl: String,
+        cookies: String
+    ): List<TeraBoxFile> {
+        val entries = findList(apiJson)
+            ?: error("Respons TeraBox tidak memuat daftar file. Format respons berubah atau link tidak dapat dibaca.")
+        val fileEntries = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
+            .filter { it.optInt("isdir", 0) != 1 && it.optString("isdir") != "1" }
+        if (fileEntries.isEmpty()) {
+            val hasFolders = (0 until entries.length()).any { entries.optJSONObject(it)?.let { item ->
+                item.optInt("isdir", 0) == 1 || item.optString("isdir") == "1"
+            } == true }
+            if (hasFolders) error("Tautan ini berisi folder. Penelusuran folder belum didukung.")
+            error("Tautan berbagi tidak berisi file yang dapat diunduh.")
+        }
+
+        val shareId = apiJson.optString("shareid").takeIf { it.matches(Regex("^\\d+$")) }
+        val uk = apiJson.optString("uk").takeIf { it.matches(Regex("^\\d+$")) }
+        val sign = apiJson.optString("sign")
+        val timestamp = apiJson.optString("timestamp")
+        return fileEntries.mapIndexedNotNull { index, item ->
+            val name = item.optString("server_filename")
+                .ifBlank { item.optString("filename") }
+                .ifBlank { "terabox_file_${index + 1}" }
+            val direct = item.optString("dlink").takeIf(::isSafeDirectUrl)
+                ?: requestShareDownloadUrl(
+                    item = item,
+                    shareId = shareId,
+                    uk = uk,
+                    sign = sign,
+                    timestamp = timestamp,
+                    jsToken = jsToken,
+                    pageUrl = pageUrl,
+                    cookies = cookies
+                )
+            if (direct == null) {
+                error("File '$name' ditemukan, tetapi TeraBox tidak memberikan tautan unduhan langsung.")
+            }
+            val ext = name.substringAfterLast('.', "")
+                .lowercase().takeIf { it.length in 1..8 && it.all(Char::isLetterOrDigit) } ?: "bin"
+            val size = item.optLong("size", -1L).takeIf { it > 0L }
+            val thumbs = item.optJSONObject("thumbs")
+            val thumbnail = sequenceOf("url3", "url2", "url1")
+                .mapNotNull { key -> thumbs?.optString(key)?.takeIf(::isSafeDirectUrl) }
+                .firstOrNull()
+            TeraBoxFile(name, direct, size, thumbnail, ext)
+        }
+    }
+
+    private fun requestShareDownloadUrl(
+        item: JSONObject,
+        shareId: String?,
+        uk: String?,
+        sign: String,
+        timestamp: String,
+        jsToken: String,
+        pageUrl: String,
+        cookies: String
+    ): String? {
+        val fsId = item.optString("fs_id").takeIf { it.matches(Regex("^\\d+$")) } ?: return null
+        if (shareId == null || uk == null || sign.isBlank() || timestamp.isBlank()) return null
+
+        val endpoint = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("www.terabox.com")
+            .addPathSegments("share/download")
+            .addQueryParameter("app_id", "250528")
+            .addQueryParameter("web", "1")
+            .addQueryParameter("channel", "dubox")
+            .addQueryParameter("clienttype", "0")
+            .addQueryParameter("jsToken", jsToken)
+            .addQueryParameter("shareid", shareId)
+            .addQueryParameter("sign", sign)
+            .addQueryParameter("timestamp", timestamp)
+            .build()
+        val body = FormBody.Builder()
+            .add("product", "share")
+            .add("nozip", "0")
+            .add("fid_list", "[$fsId]")
+            .add("uk", uk)
+            .add("primaryid", shareId)
+            .build()
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", pageUrl)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
+            .post(body)
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val json = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?: return@use null
+                json.optString("dlink").takeIf(::isSafeDirectUrl)
+            }
+        }.getOrNull()
     }
 
     fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
