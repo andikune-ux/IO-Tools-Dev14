@@ -176,8 +176,8 @@ jobs:
             echo
             echo "### Informasi Rilis"
             echo "- Paket: dev.andikune.iottools"
-            echo "- Nama versi: 1.4.0-\${{ github.run_number }}"
-            echo "- Kode versi: \${{ github.run_number }}"
+            echo "- Nama versi: 1.4.0-${{ github.run_number }}"
+            echo "- Kode versi: ${{ github.run_number }}"
             echo "- APK ditandatangani melalui GitHub Actions."
             echo "- Pembaruan harus menggunakan kunci tanda tangan aplikasi yang sama."
           } > release-notes.md
