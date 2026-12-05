@@ -24,22 +24,19 @@ class TeraBoxResolverTest {
     }
 
     @Test
-    fun buildsSeparateMetadataAndFileListEndpoints() {
-        val metadataUrl = TeraBoxResolver.shareMetadataUrl("AbCdEf123", "abcdef0123456789")
-        val listUrl = TeraBoxResolver.shareListUrl("AbCdEf123", "abcdef0123456789")
+    fun buildsAnyDownSharePageAndDirectInfoEndpoint() {
+        val infoUrl = TeraBoxResolver.shareInfoUrl("AbCdEf123", "abcdef0123456789")
 
-        assertTrue(metadataUrl.startsWith("https://www.terabox.com/api/shorturlinfo?"))
-        assertTrue(metadataUrl.contains("app_id=250528"))
-        assertTrue(metadataUrl.contains("jsToken=abcdef0123456789"))
-        assertTrue(metadataUrl.contains("shorturl=AbCdEf123"))
-        assertTrue(metadataUrl.contains("root=1"))
+        assertTrue(infoUrl.startsWith("https://www.terabox.com/api/shorturlinfo?"))
+        assertTrue(infoUrl.contains("app_id=250528"))
+        assertTrue(infoUrl.contains("jsToken=abcdef0123456789"))
+        assertTrue(infoUrl.contains("shorturl=AbCdEf123"))
+        assertTrue(infoUrl.contains("root=1"))
 
-        assertTrue(listUrl.startsWith("https://www.terabox.com/share/list?"))
-        assertTrue(listUrl.contains("shorturl=AbCdEf123"))
-        assertTrue(listUrl.contains("root=1"))
-        assertFalse(listUrl.contains("/api/shorturlinfo"))
-
-        assertEquals("https://www.terabox.com/sharing/link?surl=AbCdEf123", TeraBoxResolver.sharePageUrl("AbCdEf123"))
+        assertEquals(
+            "https://www.terabox.com/wap/share/filelist?surl=AbCdEf123",
+            TeraBoxResolver.sharePageUrl("AbCdEf123")
+        )
     }
 
     @Test
