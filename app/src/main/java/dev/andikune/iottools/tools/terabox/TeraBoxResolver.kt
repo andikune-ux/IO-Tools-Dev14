@@ -193,14 +193,17 @@ object TeraBoxResolver {
             error("Tautan berbagi tidak berisi file yang dapat diunduh.")
         }
 
-        val metadata = apiJson.optJSONObject("data")
+        val nestedMetadata = apiJson.optJSONObject("data")
             ?: apiJson.optJSONObject("info")
-            ?: apiJson
-        val shareId = metadata.optString("shareid").takeIf { it.matches(Regex("^\\d+$")) }
-        val uk = sequenceOf(metadata.optString("uk"), metadata.optString("uk_str"))
+        fun metadataValue(key: String): String =
+            apiJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                ?: nestedMetadata?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
+                ?: ""
+        val shareId = metadataValue("shareid").takeIf { it.matches(Regex("^\\d+$")) }
+        val uk = sequenceOf(metadataValue("uk"), metadataValue("uk_str"))
             .firstOrNull { it.matches(Regex("^\\d+$")) }
-        val sign = metadata.optString("sign")
-        val timestamp = metadata.optString("timestamp")
+        val sign = metadataValue("sign")
+        val timestamp = metadataValue("timestamp")
         return fileEntries.mapIndexedNotNull { index, item ->
             val name = item.optString("server_filename")
                 .ifBlank { item.optString("filename") }
@@ -255,7 +258,6 @@ object TeraBoxResolver {
             .addQueryParameter("shareid", shareId)
             .addQueryParameter("sign", sign)
             .addQueryParameter("timestamp", timestamp)
-            .addQueryParameter("dp-logid", "0")
             .build()
         val body = FormBody.Builder()
             .add("product", "share")
