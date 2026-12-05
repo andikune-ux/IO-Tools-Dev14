@@ -8,6 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.math.BigInteger
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
@@ -80,31 +83,33 @@ object InstagramDownloaderService {
             val pageUrl = normalizeInstagramUrl(rawUrl)
                 ?: throw IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV publik yang valid.")
             val shortcode = extractShortcode(pageUrl) ?: throw IllegalArgumentException("Kode Post Instagram tidak ditemukan.")
-            val request = Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml")
-                .header("Accept-Language", "en-US,en;q=0.9").build()
+            val request = Request.Builder().url(pageUrl)
+                .header("User-Agent", "Googlebot/2.1 (+http://www.google.com/bot.html)")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", "https://www.instagram.com/").get().build()
             val html = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IllegalStateException(
-                    if (response.code in setOf(401, 403, 429)) "Instagram membatasi akses. Pastikan konten publik atau coba lagi nanti."
-                    else "Instagram mengembalikan HTTP ${response.code}."
+                    when (response.code) {
+                        401, 403 -> "Instagram menolak akses ke konten ini. Konten mungkin privat atau memerlukan sesi login."
+                        429 -> "Instagram membatasi permintaan sementara. Tunggu beberapa saat lalu coba lagi."
+                        else -> "Instagram mengembalikan HTTP \${response.code}."
+                    }
                 )
                 response.body?.string()?.takeIf(String::isNotBlank)
                     ?: throw IllegalStateException("Instagram tidak mengirim halaman konten.")
             }
-            val videos = jsonValues(html, "video_url").filter(::isAllowedMediaUrl).distinct()
-            val images = jsonValues(html, "display_url").filter(::isAllowedMediaUrl).distinct()
-            val ogVideo = meta(html, "og:video")?.decode()?.takeIf(::isAllowedMediaUrl)
-            val ogImage = meta(html, "og:image")?.decode()?.takeIf(::isAllowedMediaUrl)
-            val urls = (videos + listOfNotNull(ogVideo) + images + listOfNotNull(ogImage)).distinct()
-            if (urls.isEmpty()) throw IllegalStateException("URL media tidak ditemukan. Konten mungkin privat, dibatasi, atau format halaman Instagram berubah.")
-            val media = urls.mapIndexed { index, url ->
-                val video = url in videos || url == ogVideo
-                InstagramMediaItem(url, video, if (video) ogImage else url, index, urls.size > 1)
-            }
-            val caption = meta(html, "og:description")?.decode().orEmpty()
-            val owner = jsonValues(html, "username").firstOrNull() ?: meta(html, "profile:username") ?: "instagram"
+            val expectedMediaId = shortcodeToMediaId(shortcode)
+            val product = extractPublicMediaObject(html, expectedMediaId)
+                ?: throw IllegalStateException("Data media Reel tidak ditemukan pada respons publik Instagram. Konten mungkin privat, dibatasi usia, atau Instagram sedang mengubah respons.")
+            val media = extractMediaItems(product)
+            if (media.isEmpty()) throw IllegalStateException("Data ditemukan, tetapi URL foto/video tidak tersedia untuk diunduh.")
+            val caption = product.optJSONObject("caption")?.optString("text").orEmpty()
+            val ownerObject = product.optJSONObject("user") ?: product.optJSONObject("owner")
+            val owner = ownerObject?.optString("username")?.takeIf(String::isNotBlank) ?: "instagram"
+            val avatar = ownerObject?.optString("profile_pic_url").orEmpty().takeIf(::isAllowedMediaUrl)
             InstagramPostData(
-                shortcode, caption, owner, ogImage,
+                shortcode, caption, owner, avatar,
                 when { media.size > 1 -> InstagramMediaType.CAROUSEL; media.first().isVideo -> InstagramMediaType.VIDEO; else -> InstagramMediaType.PHOTO },
                 media, 0, 0, pageUrl, media.size > 1
             )
@@ -140,19 +145,80 @@ object InstagramDownloaderService {
         }
     }
 
-    private fun jsonValues(source: String, key: String): List<String> =
-        Regex("""["']${Regex.escape(key)}["']\s*:\s*["']((?:\\\\.|[^"'\\\\])*)["']""")
-            .findAll(source).map { it.groupValues[1].decode() }.toList()
-
-    private fun meta(source: String, property: String): String? {
-        val tag = Regex("""<meta\b[^>]*(?:property|name)=["']${Regex.escape(property)}["'][^>]*>""", RegexOption.IGNORE_CASE)
-            .find(source)?.value ?: return null
-        return Regex("""content=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)
+    private fun shortcodeToMediaId(shortcode: String): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        var value = BigInteger.ZERO
+        val radix = BigInteger.valueOf(64L)
+        for (character in shortcode) {
+            val digit = alphabet.indexOf(character)
+            if (digit < 0) throw IllegalArgumentException("Kode Instagram tidak valid.")
+            value = value.multiply(radix).add(BigInteger.valueOf(digit.toLong()))
+        }
+        return value.toString()
     }
 
-    private fun String.decode(): String = replace("\\/", "/").replace("\\u0026", "&")
-        .replace("\\u003D", "=").replace("\\u002F", "/").replace("\\u003C", "<")
-        .replace("\\u003E", ">").replace("&amp;", "&")
+    private fun extractPublicMediaObject(html: String, expectedId: String): JSONObject? {
+        val scriptPattern = Regex(
+            """<script\b(?=[^>]*\bdata-sjs\b)[^>]*>(.*?)</script>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        for (match in scriptPattern.findAll(html)) {
+            val root = runCatching { JSONObject(match.groupValues[1].trim()) }.getOrNull() ?: continue
+            findMediaObject(root, expectedId)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findMediaObject(value: Any?, expectedId: String): JSONObject? {
+        when (value) {
+            is JSONObject -> {
+                val gated = value.optJSONObject("if_not_gated_logged_out")
+                if (gated != null) findMediaObject(gated, expectedId)?.let { return it }
+                val id = value.optString("pk").ifBlank { value.optString("id") }.substringBefore('_')
+                if (id == expectedId && (value.has("video_versions") ||
+                        value.has("carousel_media") || value.has("image_versions2"))) return value
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    findMediaObject(value.opt(keys.next()), expectedId)?.let { return it }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until value.length()) {
+                    findMediaObject(value.opt(i), expectedId)?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractMediaItems(product: JSONObject): List<InstagramMediaItem> {
+        val children = product.optJSONArray("carousel_media")
+        val items = if (children != null && children.length() > 0) {
+            (0 until children.length()).mapNotNull { children.optJSONObject(it) }
+        } else listOf(product)
+
+        return items.mapIndexedNotNull { index, item ->
+            val images = item.optJSONObject("image_versions2")?.optJSONArray("candidates")
+            val videos = item.optJSONArray("video_versions")
+            val videoUrl = bestMediaUrl(videos)
+            val imageUrl = bestMediaUrl(images)
+            val isVideo = videoUrl != null
+            val mediaUrl = videoUrl ?: imageUrl ?: return@mapIndexedNotNull null
+            val preview = imageUrl ?: mediaUrl.takeUnless { isVideo }
+            InstagramMediaItem(mediaUrl, isVideo, preview, index, items.size > 1)
+        }
+    }
+
+    private fun bestMediaUrl(array: JSONArray?): String? {
+        if (array == null) return null
+        val candidates = (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { item ->
+                val url = item.optString("url").takeIf(::isAllowedMediaUrl)
+                url?.let { it to item.optInt("width", 0) }
+            }
+        }
+        return candidates.maxByOrNull { it.second }?.first
+    }
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
