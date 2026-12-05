@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SystemUpdateAlt
@@ -331,6 +332,13 @@ fun DeviceCommandCenterScreen() {
                         singleLine = true,
                         label = { Text("Kota untuk prakiraan cuaca") },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        trailingIcon = {
+                            if (city.isNotEmpty()) {
+                                IconButton(onClick = { city = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Hapus isi kolom", tint = Color(0xFF9BAEC3))
+                                }
+                            }
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                             focusedBorderColor = DashboardCyan, unfocusedBorderColor = DashboardBorder,
