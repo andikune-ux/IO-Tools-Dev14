@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import org.json.JSONObject
 import java.net.URI
 
 enum class InstagramMediaType {
@@ -80,62 +79,6 @@ object InstagramDownloaderService {
             } || host.matches(Regex("^[0-9.]+$"))
         ) return false
         return mediaCdnSuffixes.any { host.endsWith(it) }
-    }
-
-    internal fun isVideoMediaFormat(vcodec: String?, extension: String): Boolean {
-        val codec = vcodec?.trim()
-        if (!codec.isNullOrBlank()) return codec != "none"
-        return extension.lowercase() in setOf("mp4", "m4v", "webm", "mov")
-    }
-
-    internal fun isImageMediaFormat(extension: String): Boolean =
-        extension.lowercase() in setOf("jpg", "jpeg", "png", "webp")
-
-    private fun selectMedia(entry: JSONObject, index: Int, isCarousel: Boolean = false): InstagramMediaItem? {
-        val formats = entry.optJSONArray("formats")
-        val candidates = mutableListOf<JSONObject>()
-        if (formats != null) {
-            for (i in 0 until formats.length()) {
-                val format = formats.optJSONObject(i) ?: continue
-                val formatUrl = format.optString("url")
-                if (!isAllowedMediaUrl(formatUrl)) continue
-                val formatExtension = format.optString("ext").ifBlank {
-                    runCatching { URI(formatUrl).path.substringAfterLast('.', "") }.getOrDefault("")
-                }.lowercase()
-                val codec = format.optString("vcodec").takeIf { it.isNotBlank() }
-                val supportedImage = isImageMediaFormat(formatExtension)
-                if (isVideoMediaFormat(codec, formatExtension) || supportedImage) candidates += format
-            }
-        }
-
-        val selected = candidates.maxByOrNull { format ->
-            format.optInt("height", 0) * 1_000_000L +
-                format.optLong("tbr", 0L).coerceAtMost(999_999L)
-        }
-        val directUrl = selected?.optString("url")
-            ?.takeIf(::isAllowedMediaUrl)
-            ?: entry.optString("url").takeIf(::isAllowedMediaUrl)
-            ?: return null
-
-        val ext = selected?.optString("ext").orEmpty().ifBlank {
-            runCatching { URI(directUrl).path.substringAfterLast('.', "") }.getOrDefault("")
-        }.lowercase()
-        val video = isVideoMediaFormat(selected?.optString("vcodec"), ext)
-        if (!video && !isImageMediaFormat(ext)) return null
-        val thumbnail = entry.optString("thumbnail")
-            .takeIf(::isAllowedMediaUrl)
-            ?: entry.optJSONArray("thumbnails")?.let { thumbnails ->
-                (0 until thumbnails.length()).mapNotNull { thumbnails.optJSONObject(it)?.optString("url") }
-                    .lastOrNull(::isAllowedMediaUrl)
-            }
-
-        return InstagramMediaItem(
-            url = directUrl,
-            isVideo = video,
-            previewUrl = thumbnail ?: if (video) null else directUrl,
-            index = index,
-            isCarousel = isCarousel
-        )
     }
 
     /**
