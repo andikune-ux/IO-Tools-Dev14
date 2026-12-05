@@ -187,13 +187,6 @@ object TeraBoxResolver {
             }
             val surl = extractSurl(rawUrl) ?: error("Kode berbagi TeraBox tidak ditemukan.")
             val pageUrl = sharePageUrl(surl)
-            val pageRequest = Request.Builder()
-                .url(pageUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Referer", "https://www.terabox.com/")
-                .get()
-                .build()
             val pageResponse = fetchTextWithCookies(
                 pageUrl,
                 referer = "https://www.terabox.com/",
@@ -202,23 +195,6 @@ object TeraBoxResolver {
             val pageHtml = pageResponse.body
             val token = extractJsToken(pageHtml)
                 ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
-            fun getApiJson(url: String, label: String): JSONObject {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/json, text/plain, */*")
-                    .header("Referer", pageUrl)
-                            .get()
-                    .build()
-                val text = client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("$label gagal (HTTP ${response.code}).")
-                    response.body?.string()?.takeIf(String::isNotBlank)
-                        ?: error("Respons $label kosong.")
-                }
-                return runCatching { JSONObject(text) }.getOrNull()
-                    ?: error("Respons $label bukan JSON yang valid.")
-            }
-
             // AnyDown meneruskan cookie halaman berbagi secara eksplisit ke API,
             // termasuk cookie yang diterima selama pengalihan lintas-domain.
             val infoText = fetchTextWithCookies(
@@ -226,11 +202,7 @@ object TeraBoxResolver {
                 referer = pageUrl,
                 accept = "application/json, text/plain, */*",
                 initialCookies = pageResponse.cookies
-            ).let { response ->
-                // Cookie halaman perlu dikirim pada permintaan API, bukan hanya
-                // disimpan untuk permintaan halaman berikutnya.
-                response.body
-            }
+) .body
             val infoJson = runCatching { JSONObject(infoText) }.getOrNull()
                 ?: error("Respons informasi tautan TeraBox bukan JSON yang valid.")
             val errno = infoJson.optInt("errno", 0)
