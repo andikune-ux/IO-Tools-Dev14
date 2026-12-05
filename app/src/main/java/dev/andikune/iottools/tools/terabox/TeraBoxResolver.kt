@@ -114,13 +114,22 @@ object TeraBoxResolver {
     private const val CAPTURE_BLOB = """
       (function() {
         if (window.__nsioBlobCaptureStarted || !window.__nsioBlobQueue || !window.__nsioBlobQueue.length) return 'waiting';
-        const item = window.__nsioBlobQueue.find(x => x && x.blob instanceof Blob && x.blob.size > 0);
+        let item = window.__nsioBlobQueue.find(x => x && x.blob instanceof Blob && x.blob.size > 0);
+        if (!item) {
+          const anchor = Array.from(document.querySelectorAll('a[href^="blob:"]')).find(a => a.href);
+          if (anchor) item = {blobUrl:anchor.href, name:anchor.getAttribute('download') || ''};
+        }
         if (!item || !window.NSIOBlobBridge) return 'waiting';
         window.__nsioBlobCaptureStarted = true;
         (async function() {
           try {
-            const blob = item.blob;
-            const name = item.name || document.querySelector('a[download]')?.getAttribute('download') || 'terabox_file';
+            const blob = item.blob || await fetch(item.blobUrl).then(response => {
+              if (!response.ok) throw new Error('Blob unduhan tidak dapat dibaca.');
+              return response.blob();
+            });
+            const pageFile = (document.body ? document.body.innerText : '').match(/[A-Za-z0-9 _.-]+\.(?:mp4|mkv|webm|mov|mp3|m4a|jpg|png|pdf|zip)/i);
+            const queryName = new URL(window.location.href).searchParams.get('filename');
+            const name = item.name || queryName || pageFile?.[0] || 'terabox_file';
             if (!window.NSIOBlobBridge.begin(name, blob.type || 'application/octet-stream', String(blob.size))) {
               throw new Error('Penyimpanan sementara gagal dimulai.');
             }
