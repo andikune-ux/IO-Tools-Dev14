@@ -55,16 +55,13 @@ class TeraBoxResolverTest {
         assertTrue(TeraBoxResolver.isCloudflareChallenge("""{"challenge":true}"""))
         assertFalse(TeraBoxResolver.isCloudflareChallenge("""{"challenge":false}"""))
     }
-    @Test fun acceptsTeraDownloaderFastDownloadFlowTargetOnly() {
+    @Test fun doesNotExposeEncryptedFastDownloadIntermediateAsMedia() {
         val fastUrl = "https://fastdl.teradownloader.com/?data=aHR0cHM6Ly9wbGF5LnRlcmFmaWxlLndvcmtlcnMuZGV2L1UyRnNkR1ZrWDE5cG9RcXhIeEdSNHZXbiUyNTJGMjlwU080MXZ1S3NUWURWSXJiQlVBNXI2Tzg1bmpha2ZiTnQydlhUR0wwJTI1MkZqaU5mVUhpR3JkUGMzZXBlaVNIcWVGaUVBdXdjUWFTZno0M2JHY3VLc2NSNjRIcDd2SnFNMTU1MEhSVnAudmRv&filename=tiktokers%2520blnder.mp4"
         val json = org.json.JSONObject().put("location", fastUrl).put("text", "Finished Downloading")
             .put("links", org.json.JSONArray()).put("nodes", org.json.JSONArray())
             .put("resources", org.json.JSONArray()).put("html", "").toString()
-        val files = TeraBoxResolver.parseResolverSnapshot(json)
-        assertEquals(1, files.size)
-        assertEquals("tiktokers blnder.mp4", files.single().name)
-        assertTrue(files.single().directUrl.startsWith("https://play.terafile.workers.dev/"))
-        assertTrue(TeraBoxResolver.isSafeDirectUrl(files.single().directUrl))
+        assertTrue(TeraBoxResolver.parseResolverSnapshot(json).isEmpty())
+        assertFalse(TeraBoxResolver.isSafeDirectUrl("https://play.terafile.workers.dev/file.vdo"))
         assertFalse(TeraBoxResolver.isSafeDirectUrl("https://evil.workers.dev/file.vdo"))
     }
 
