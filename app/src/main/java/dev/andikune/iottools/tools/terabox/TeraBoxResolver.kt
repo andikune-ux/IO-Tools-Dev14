@@ -2,7 +2,8 @@ package dev.andikune.iottools.tools.terabox
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -54,7 +55,23 @@ object TeraBoxResolver {
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
     private val client by lazy {
+        val cookieStore = java.util.concurrent.CopyOnWriteArrayList<Cookie>()
         OkHttpClient.Builder()
+            .cookieJar(object : CookieJar {
+                override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                    cookies.forEach { cookie ->
+                        cookieStore.removeAll {
+                            it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path
+                        }
+                        if (!cookie.hasExpired()) cookieStore.add(cookie)
+                    }
+                }
+
+                override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                    cookieStore.removeAll { it.hasExpired() }
+                    return cookieStore.filter { it.matches(url) }
+                }
+            })
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(35, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -133,14 +150,10 @@ object TeraBoxResolver {
                 .header("Referer", "https://www.terabox.com/")
                 .get()
                 .build()
-            val (pageHtml, cookies) = client.newCall(pageRequest).execute().use { response ->
+            val pageHtml = client.newCall(pageRequest).execute().use { response ->
                 if (!response.isSuccessful) error("Halaman berbagi TeraBox gagal dibuka (HTTP ${response.code}).")
-                val html = response.body?.string()?.takeIf(String::isNotBlank)
+                response.body?.string()?.takeIf(String::isNotBlank)
                     ?: error("Halaman berbagi TeraBox kosong.")
-                val cookieHeader = response.headers.values("Set-Cookie")
-                    .mapNotNull { runCatching { Cookie.parse(response.request.url, it) }.getOrNull() }
-                    .joinToString("; ") { "${it.name}=${it.value}" }
-                html to cookieHeader
             }
             val token = extractJsToken(pageHtml)
                 ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
@@ -150,8 +163,7 @@ object TeraBoxResolver {
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", "application/json, text/plain, */*")
                     .header("Referer", pageUrl)
-                    .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
-                    .get()
+                            .get()
                     .build()
                 val text = client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) error("$label gagal (HTTP ${response.code}).")
@@ -163,7 +175,7 @@ object TeraBoxResolver {
             }
 
             // Mengikuti resolver AnyDown: shorturlinfo mengembalikan daftar file beserta dlink.
-            val infoText = getApiJsonText(shareInfoUrl(surl, token), pageUrl, cookies)
+            val infoText = getApiJsonText(shareInfoUrl(surl, token), pageUrl)
             val infoJson = runCatching { JSONObject(infoText) }.getOrNull()
                 ?: error("Respons informasi tautan TeraBox bukan JSON yang valid.")
             val errno = infoJson.optInt("errno", 0)
@@ -188,7 +200,7 @@ object TeraBoxResolver {
         }
     }
 
-    private fun getApiJsonText(url: String, pageUrl: String, cookies: String): String {
+    private fun getApiJsonText(url: String, pageUrl: String): String {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
