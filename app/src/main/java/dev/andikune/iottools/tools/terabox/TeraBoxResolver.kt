@@ -262,11 +262,11 @@ object TeraBoxResolver {
                 val item = entries.optJSONObject(index) ?: continue
                 if (item.optInt("isdir", 0) == 1) continue
                 val fid = item.optString("fs_id").ifBlank { item.optString("fid_id") }
-                    .takeIf { it.isNotBlank() && it != "null" } ?: run {
-                        failures += "File ${index + 1}: fs_id tidak tersedia"
-                        continue
-                    }
-                val body = runCatching {
+                if (fid.isBlank() || fid == "null") {
+                    failures += "File ${index + 1}: fs_id tidak tersedia"
+                    continue
+                }
+                val bodyResult = runCatching {
                     val endpoint = okhttp3.HttpUrl.Builder()
                         .scheme("https").host("www.terabox.com").addPathSegments("share/download")
                         .addQueryParameter("app_id", "250528")
@@ -293,10 +293,13 @@ object TeraBoxResolver {
                         if (!response.isSuccessful) error("HTTP ${response.code}")
                         response.body?.string()?.takeIf(String::isNotBlank) ?: error("respons unduhan kosong")
                     }
-                }.getOrElse {
-                    failures += "File ${index + 1}: ${it.message ?: it.javaClass.simpleName}"
+                }
+                if (bodyResult.isFailure) {
+                    val cause = bodyResult.exceptionOrNull()
+                    failures += "File ${index + 1}: ${cause?.message ?: cause?.javaClass?.simpleName}"
                     continue
                 }
+                val body = bodyResult.getOrThrow()
                 val downloadJson = runCatching { JSONObject(body) }.getOrNull()
                 if (downloadJson == null) { failures += "File ${index + 1}: respons unduhan bukan JSON"; continue }
                 val errno = downloadJson.optInt("errno", 0)
