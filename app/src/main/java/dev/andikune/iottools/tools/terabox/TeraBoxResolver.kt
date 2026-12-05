@@ -19,7 +19,7 @@ import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
-import android.util.Base64
+import java.util.Base64
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -298,8 +298,8 @@ object TeraBoxResolver {
         // Fast Download's query may carry standard or URL-safe Base64, sometimes
         // with '+' already converted to spaces by an intermediate URL parser.
         val normalized = encoded.replace(" ", "+")
-        val decoded = sequenceOf(Base64.DEFAULT, Base64.URL_SAFE)
-            .mapNotNull { flags -> runCatching { String(Base64.decode(normalized, flags), Charsets.UTF_8).trim() }.getOrNull() }
+        val decoded = sequenceOf(Base64.getDecoder(), Base64.getUrlDecoder())
+            .mapNotNull { decoder -> runCatching { String(decoder.decode(normalized), Charsets.UTF_8).trim() }.getOrNull() }
             .firstOrNull { candidate ->
                 isSafeDirectUrl(candidate) &&
                     runCatching { URI(candidate).host.equals(TERAFILE_WORKER_HOST, true) }.getOrDefault(false)
