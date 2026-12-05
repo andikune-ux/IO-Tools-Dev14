@@ -3,7 +3,6 @@ import dev.andikune.iottools.builder.WebToApkConfig
 import dev.andikune.iottools.builder.WebToApkPipeline
 import dev.andikune.iottools.tools.instagram.InstagramDownloaderService
 import dev.andikune.iottools.tools.pdf.PdfEngine
-import dev.andikune.iottools.tools.terabox.TeraBoxDownloaderService
 import dev.andikune.iottools.tools.youtube.YouTubeDownloaderService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -78,21 +77,6 @@ class RepositorySmokeTest {
   }
 
   @Test
-  fun testTeraBoxShareIdExtractor() {
-    val id1 = TeraBoxDownloaderService.extractShareId("https://terabox.com/s/1aB2cD3eF4g")
-    assertEquals("1aB2cD3eF4g", id1)
-
-    val id2 = TeraBoxDownloaderService.extractShareId("https://1024tera.com/s/1xyz9876543")
-    assertEquals("1xyz9876543", id2)
-
-    val id3 = TeraBoxDownloaderService.extractShareId("https://1024terabox.com/s/1ymH1Xql")
-    assertEquals("1ymH1Xql", id3)
-
-    val id4 = TeraBoxDownloaderService.extractShareId("https://www.1024terabox.com/s/1AbCdEf123")
-    assertEquals("1AbCdEf123", id4)
-  }
-
-  @Test
   fun testVideoDownloadHelperValidation() {
     val helper = dev.andikune.iottools.tools.common.VideoDownloadHelper
     assertNotNull(helper)
@@ -122,7 +106,6 @@ class RepositorySmokeTest {
   fun mediaLinkExtractorsRejectUntrustedHosts() {
     assertNull(YouTubeDownloaderService.extractVideoId("https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ"))
     assertNull(InstagramDownloaderService.extractShortcode("https://instagram.com.evil.test/reel/ABC123/"))
-    assertNull(TeraBoxDownloaderService.extractShareId("https://terabox.com.evil.test/s/1abcdefg"))
   }
 
   @Test
@@ -139,7 +122,6 @@ class RepositorySmokeTest {
     assertEquals("dQw4w9WgXcQ", YouTubeDownloaderService.extractVideoId("https://m.youtube.com/watch?v=dQw4w9WgXcQ"))
     assertNull(YouTubeDownloaderService.extractVideoId("javascript:alert(1)"))
     assertNull(InstagramDownloaderService.extractShortcode("ftp://instagram.com/p/ABC123"))
-    assertNull(TeraBoxDownloaderService.extractShareId("https://example.com/s/1abcdefg"))
   }
 
 }
