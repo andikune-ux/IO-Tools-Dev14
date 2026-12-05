@@ -107,6 +107,7 @@ fun UcMediaSnifferScreen() {
             showBrowser = true
             result.onSuccess { data ->
                 snifferResult = data
+                saveToolLinkHistory(context, "uc_media_sniffer", normalizedUrl, "Media Web — ${data.pageTitle.take(40)}")
                 currentPageTitle = data.pageTitle
                 statusLogs = statusLogs + "[SUCCESS] Scan HTML selesai dalam ${elapsed}ms."
                 statusLogs = statusLogs + "[PAGE] '${data.pageTitle.take(35)}...'"
@@ -210,7 +211,9 @@ fun UcMediaSnifferScreen() {
                     value = inputUrl,
                     onValueChange = { inputUrl = it },
                     label = "https://example.com/watch-video...",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    historyScope = "uc_media_sniffer",
+                    historyTitle = "UC Media Sniffer"
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
