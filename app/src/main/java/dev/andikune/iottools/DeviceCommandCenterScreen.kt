@@ -5,6 +5,8 @@ import android.app.ActivityManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -67,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -153,7 +156,7 @@ private val weatherClient = OkHttpClient.Builder()
     .build()
 
 @Composable
-fun DeviceCommandCenterScreen() {
+fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(readDeviceSnapshot(context)) }
@@ -166,6 +169,12 @@ fun DeviceCommandCenterScreen() {
     var showUpdateDialog by remember { mutableStateOf(false) }
     var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var updateCheckError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showUpdateDialog) {
+        onUpdateDialogVisibility(showUpdateDialog)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onUpdateDialogVisibility(false) }
+    }
     val updateDownloadState by UpdateApkDownloadController.state.collectAsState()
     var savedApks by remember { mutableStateOf<List<SavedUpdateApk>>(emptyList()) }
     val updatePrefs = remember { context.getSharedPreferences("idtools_update_prefs", Context.MODE_PRIVATE) }
@@ -490,14 +499,25 @@ fun DeviceCommandCenterScreen() {
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                    val commitDetails = result.commitDetails.ifBlank {
+                                    "Rincian commit belum tersedia dari catatan rilis maupun riwayat GitHub."
+                                }
                                 Text(description, color = Color(0xFFD3DFEA), fontSize = 13.sp, lineHeight = 19.sp)
                                 Text("DETAIL COMMIT", color = DashboardCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                 Text(
-                                    result.commitDetails.ifBlank { "Rincian commit belum dicantumkan pada catatan rilis." },
+                                    commitDetails,
                                     color = Color(0xFFB8C9D9),
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp
                                 )
+                                TextButton(onClick = {
+                                    val copyContent = "DESKRIPSI PEMBARUAN\n$description\n\nDETAIL COMMIT\n$commitDetails"
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Rincian pembaruan iD-Tools", copyContent))
+                                    Toast.makeText(context, "Deskripsi dan detail commit disalin", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Text("Salin deskripsi & detail commit")
+                                }
                             }
                         }
                     }
