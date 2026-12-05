@@ -156,11 +156,23 @@ object TeraBoxResolver {
                 response.body?.string()?.takeIf(String::isNotBlank)
                     ?: error("Respons daftar file TeraBox kosong.")
             }
+            val apiJson = runCatching { JSONObject(responseText) }.getOrNull()
+                ?: error("Respons API TeraBox bukan JSON yang valid.")
+            val errno = apiJson.optInt("errno", 0)
+            if (errno != 0) {
+                val detail = sequenceOf("errmsg", "show_msg", "message")
+                    .mapNotNull { key -> apiJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                    .firstOrNull()
+                error(buildString {
+                    append("TeraBox menolak permintaan (kode $errno).")
+                    if (detail != null) append(" ").append(detail)
+                    if (errno == -9) append(" Link ini memerlukan verifikasi kata sandi.")
+                    else if (errno == 4000023 || errno == 450016) append(" Token halaman berbagi kedaluwarsa; coba ambil ulang link.")
+                })
+            }
             val parsed = parseShareInfo(responseText)
             if (parsed.isEmpty()) {
-                val errno = runCatching { JSONObject(responseText).optInt("errno", 0) }.getOrDefault(0)
-                if (errno != 0) error("TeraBox menolak link (kode $errno). Link mungkin privat, terkunci, atau perlu verifikasi.")
-                error("Tidak ada file yang dapat diunduh. Folder dan tautan yang memerlukan kata sandi belum didukung.")
+                error("Tidak ada file langsung pada halaman berbagi. Folder dan tautan yang memerlukan kata sandi belum didukung.")
             }
             parsed
         }
@@ -169,7 +181,7 @@ object TeraBoxResolver {
     fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
 
     fun shareInfoUrl(surl: String, jsToken: String) =
-        "https://www.terabox.com/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
+        "https://www.terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
 
     fun isSafeDirectUrl(rawUrl: String): Boolean {
         val uri = parseUri(rawUrl) ?: return false
