@@ -186,12 +186,20 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
         try {
             val result = withContext(Dispatchers.IO) { UpdateChecker.check(BuildConfig.VERSION_NAME) }
             updateCheckResult = result
-            if (result.updateAvailable && updatePrefs.getString("skipped_version", null) != result.latestVersion) showUpdateDialog = true
-            else if (showResult) showUpdateDialog = true
+            if (result.updateAvailable && updatePrefs.getString("skipped_version", null) != result.latestVersion) {
+                onUpdateDialogVisibility(true)
+                showUpdateDialog = true
+            } else if (showResult) {
+                onUpdateDialogVisibility(true)
+                showUpdateDialog = true
+            }
             updatePrefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
         } catch (e: Exception) {
             updateCheckError = e.message ?: "Tidak dapat menghubungi GitHub."
-            if (showResult) showUpdateDialog = true
+            if (showResult) {
+                onUpdateDialogVisibility(true)
+                showUpdateDialog = true
+            }
         } finally {
             isCheckingUpdate = false
         }
