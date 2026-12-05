@@ -86,7 +86,11 @@ fun InstagramDownloaderScreen() {
             result.onSuccess { data ->
                 postResult = data
                 val historyType = when {
-                    data.mediaList.size > 1 -> "Carousel (${data.mediaList.size} media)"
+                    data.mediaList.size > 1 && data.mediaList.all { it.isVideo } ->
+                        "Carousel Video (${data.mediaList.size})"
+                    data.mediaList.size > 1 && data.mediaList.any { it.isVideo } ->
+                        "Carousel Foto & Video (${data.mediaList.size})"
+                    data.mediaList.size > 1 -> "Carousel Foto (${data.mediaList.size})"
                     data.mediaList.firstOrNull()?.isVideo == true ->
                         if (inputUrl.contains("/reel/", ignoreCase = true)) "Reels" else "Video"
                     else -> "Foto"
