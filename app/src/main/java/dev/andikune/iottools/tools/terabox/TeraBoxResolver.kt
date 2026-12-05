@@ -71,6 +71,8 @@ object TeraBoxResolver {
 
     fun extractSurl(rawUrl: String): String? {
         val uri = parseUri(rawUrl) ?: return null
+        val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+        if (supportedHosts.none { host == it || host.endsWith(".$it") }) return null
         val querySurl = uri.rawQuery.orEmpty().split('&').firstNotNullOfOrNull { part ->
             val key = part.substringBefore('=')
             if (key.equals("surl", true)) {
