@@ -1,8 +1,6 @@
 package dev.andikune.iottools
 
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -16,35 +14,24 @@ class UpdateCheckerTest {
 
     @Test
     fun selectsHighestPublishedVersionInsteadOfFirstReleaseEntry() {
-        val releases = JSONArray(
-            """
-            [
-              {"tag_name":"v1.4.0-681","draft":false},
-              {"tag_name":"v1.4.0-683","draft":false},
-              {"tag_name":"v1.4.0-999","draft":true},
-              {"tag_name":"notes-only","draft":false},
-              {"tag_name":"v1.4.0-682","draft":false}
-            ]
-            """.trimIndent()
+        val releases = listOf(
+            UpdateChecker.PublishedReleaseVersion("v1.4.0-681", draft = false),
+            UpdateChecker.PublishedReleaseVersion("v1.4.0-683", draft = false),
+            UpdateChecker.PublishedReleaseVersion("v1.4.0-999", draft = true),
+            UpdateChecker.PublishedReleaseVersion("notes-only", draft = false),
+            UpdateChecker.PublishedReleaseVersion("v1.4.0-682", draft = false)
         )
 
-        val latest = UpdateChecker.selectLatestPublishedRelease(releases)
-
-        assertNotNull(latest)
-        assertEquals("v1.4.0-683", latest?.optString("tag_name"))
+        assertEquals("v1.4.0-683", UpdateChecker.selectLatestPublishedVersion(releases))
     }
 
     @Test
     fun returnsNullWhenThereIsNoValidPublishedRelease() {
-        val releases = JSONArray(
-            """
-            [
-              {"tag_name":"v1.4.0-999","draft":true},
-              {"tag_name":"not-a-version","draft":false}
-            ]
-            """.trimIndent()
+        val releases = listOf(
+            UpdateChecker.PublishedReleaseVersion("v1.4.0-999", draft = true),
+            UpdateChecker.PublishedReleaseVersion("not-a-version", draft = false)
         )
 
-        assertNull(UpdateChecker.selectLatestPublishedRelease(releases))
+        assertNull(UpdateChecker.selectLatestPublishedVersion(releases))
     }
 }
