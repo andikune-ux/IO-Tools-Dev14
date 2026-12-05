@@ -197,12 +197,12 @@ object TeraBoxResolver {
                 ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
             // AnyDown meneruskan cookie halaman berbagi secara eksplisit ke API,
             // termasuk cookie yang diterima selama pengalihan lintas-domain.
-            val infoText = fetchTextWithCookies(
-                shareInfoUrl(surl, token),
-                referer = pageUrl,
-                accept = "application/json, text/plain, */*",
-                initialCookies = pageResponse.cookies
-) .body
+            val infoText = fetchShareInfoWithFallback(
+                surl = surl,
+                jsToken = token,
+                referer = pageResponse.finalUrl,
+                cookies = pageResponse.cookies
+            )
             val infoJson = runCatching { JSONObject(infoText) }.getOrNull()
                 ?: error("Respons informasi tautan TeraBox bukan JSON yang valid.")
             val errno = infoJson.optInt("errno", 0)
@@ -228,7 +228,64 @@ object TeraBoxResolver {
     }
 
 
+    /**
+     * Try the AnyDown-compatible shorturlinfo endpoint first, then the
+     * public-share list endpoint used by other open-source resolvers.
+     * Both requests reuse cookies from the share page and its final URL.
+     */
+    private fun fetchShareInfoWithFallback(
+        surl: String,
+        jsToken: String,
+        referer: String,
+        cookies: String
+    ): String {
+        val attempts = listOf(
+            shareInfoUrl(surl, jsToken),
+            shareListUrl(surl, jsToken, "www.terabox.com"),
+            shareListUrl(surl, jsToken, "www.1024tera.com")
+        )
+        val failures = mutableListOf<String>()
+        attempts.forEachIndexed { index, endpoint ->
+            val body = runCatching {
+                fetchTextWithCookies(
+                    endpoint,
+                    referer = referer,
+                    accept = "application/json, text/plain, */*",
+                    initialCookies = cookies
+                ).body
+            }.getOrElse {
+                failures += "endpoint ${index + 1}: ${it.message ?: it.javaClass.simpleName}"
+                return@forEachIndexed
+            }
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (json == null) {
+                failures += "endpoint ${index + 1}: respons bukan JSON"
+                return@forEachIndexed
+            }
+            val errno = json.optInt("errno", 0)
+            if (errno == 0 && findList(json) != null) return body
+            val detail = sequenceOf("errmsg", "show_msg", "message")
+                .mapNotNull { key -> json.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                .firstOrNull()
+            failures += "endpoint ${index + 1}: errno=$errno" +
+                (detail?.let { ", $it" } ?: "")
+        }
+        error("Semua endpoint metadata TeraBox gagal. ${failures.joinToString(" | ")}")
+    }
+
     fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
+
+    fun shareListUrl(surl: String, jsToken: String, host: String = "www.terabox.com") =
+        okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host(host)
+            .addPathSegments("share/list")
+            .addQueryParameter("app_id", "250528")
+            .addQueryParameter("jsToken", jsToken)
+            .addQueryParameter("shorturl", surl)
+            .addQueryParameter("root", "1")
+            .build()
+            .toString()
 
     fun shareInfoUrl(surl: String, jsToken: String) =
         okhttp3.HttpUrl.Builder()
