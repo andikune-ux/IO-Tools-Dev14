@@ -219,6 +219,7 @@ object TeraBoxResolver {
                 override fun onPageFinished(view: WebView?, url: String?) { loaded = true }
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString().orEmpty()
+                    if (target.startsWith("blob:", true)) return true
                     if (isSafeDirectUrl(target)) { captured = fileFromUrl(target, null, null, null); return true }
                     val host = request?.url?.host?.lowercase(Locale.ROOT).orEmpty()
                     return !(host == RESOLVER_HOST || host.endsWith(".$RESOLVER_HOST") || host == FAST_DOWNLOAD_HOST || host == "challenges.cloudflare.com" || host.endsWith(".cloudflare.com"))
@@ -231,8 +232,11 @@ object TeraBoxResolver {
                 }
             }
             webView.setDownloadListener(DownloadListener { url, _, disposition, mime, length ->
-                if (isSafeDirectUrl(url)) captured = fileFromUrl(url, disposition, mime, length)
-                else pageError = "URL unduhan berada di luar domain TeraBox yang diizinkan."
+                when {
+                    url.startsWith("blob:", true) || url.startsWith("data:", true) -> Unit
+                    isSafeDirectUrl(url) -> captured = fileFromUrl(url, disposition, mime, length)
+                    else -> pageError = "URL unduhan berada di luar domain TeraBox yang diizinkan."
+                }
             })
             webView.loadUrl(buildResolverUrl(raw))
             try {
