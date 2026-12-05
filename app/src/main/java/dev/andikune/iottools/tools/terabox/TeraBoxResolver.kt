@@ -219,15 +219,110 @@ object TeraBoxResolver {
                     }
                 })
             }
-            val files = parseShareInfo(infoText)
+            val files = parseShareInfo(infoText).ifEmpty {
+                resolveShareDownloadFallback(
+                    infoJson = infoJson,
+                    jsToken = token,
+                    referer = pageResponse.finalUrl,
+                    cookies = pageResponse.cookies
+                )
+            }
             if (files.isEmpty()) {
-                error("File terdeteksi, tetapi TeraBox tidak memberikan URL unduhan langsung (dlink). Link mungkin memerlukan verifikasi tambahan atau format respons TeraBox berubah.")
+                error("File terdeteksi, tetapi TeraBox tidak memberikan dlink melalui daftar berbagi maupun endpoint unduhan.")
             }
             files
         }
     }
 
 
+    /**
+     * Fallback untuk respons share/list yang berisi metadata file tetapi
+     * tidak menyertakan dlink. Endpoint share/download meminta dlink
+     * menggunakan identitas file dan metadata berbagi dari respons awal.
+     */
+    private fun resolveShareDownloadFallback(
+        infoJson: JSONObject,
+        jsToken: String,
+        referer: String,
+        cookies: String
+    ): List<TeraBoxFile> {
+        val entries = findList(infoJson) ?: return emptyList()
+        val shareId = infoJson.optString("shareid").takeIf { it.isNotBlank() && it != "null" }
+            ?: error("Metadata TeraBox tidak menyertakan shareid.")
+        val uk = infoJson.optString("uk").takeIf { it.isNotBlank() && it != "null" }
+            ?: error("Metadata TeraBox tidak menyertakan identitas pemilik (uk).")
+        val sign = infoJson.optString("sign").takeIf { it.isNotBlank() && it != "null" }
+            ?: error("Metadata TeraBox tidak menyertakan tanda tangan berbagi (sign).")
+        val timestamp = infoJson.optString("timestamp").takeIf { it.isNotBlank() && it != "null" }
+            ?: error("Metadata TeraBox tidak menyertakan timestamp berbagi.")
+
+        val failures = mutableListOf<String>()
+        return buildList {
+            for (index in 0 until entries.length()) {
+                val item = entries.optJSONObject(index) ?: continue
+                if (item.optInt("isdir", 0) == 1) continue
+                val fid = item.optString("fs_id").ifBlank { item.optString("fid_id") }
+                    .takeIf { it.isNotBlank() && it != "null" } ?: run {
+                        failures += "File ${index + 1}: fs_id tidak tersedia"
+                        continue
+                    }
+                val body = runCatching {
+                    val endpoint = okhttp3.HttpUrl.Builder()
+                        .scheme("https").host("www.terabox.com").addPathSegments("share/download")
+                        .addQueryParameter("app_id", "250528")
+                        .addQueryParameter("web", "1")
+                        .addQueryParameter("channel", "dubox")
+                        .addQueryParameter("clienttype", "0")
+                        .addQueryParameter("jsToken", jsToken)
+                        .addQueryParameter("shareid", shareId)
+                        .addQueryParameter("sign", sign)
+                        .addQueryParameter("timestamp", timestamp)
+                        .build()
+                    val form = FormBody.Builder()
+                        .add("product", "share").add("nozip", "0")
+                        .add("fid_list", "[$fid]").add("uk", uk).add("primaryid", shareId).build()
+                    val request = Request.Builder().url(endpoint)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/json, text/plain, */*")
+                        .header("Referer", referer)
+                        .header("Origin", "https://www.terabox.com")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
+                        .post(form).build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) error("HTTP ${response.code}")
+                        response.body?.string()?.takeIf(String::isNotBlank) ?: error("respons unduhan kosong")
+                    }
+                }.getOrElse {
+                    failures += "File ${index + 1}: ${it.message ?: it.javaClass.simpleName}"
+                    continue
+                }
+                val downloadJson = runCatching { JSONObject(body) }.getOrNull()
+                if (downloadJson == null) { failures += "File ${index + 1}: respons unduhan bukan JSON"; continue }
+                val errno = downloadJson.optInt("errno", 0)
+                val dlink = downloadJson.optString("dlink").takeIf(::isSafeDirectUrl)
+                    ?: downloadJson.optJSONArray("dlink")?.optString(0)?.takeIf(::isSafeDirectUrl)
+                if (errno != 0 || dlink == null) {
+                    val detail = sequenceOf("errmsg", "show_msg", "message")
+                        .mapNotNull { key -> downloadJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                        .firstOrNull()
+                    failures += "File ${index + 1}: errno=$errno" + (detail?.let { ", $it" } ?: ", dlink tidak tersedia")
+                    continue
+                }
+                val name = item.optString("server_filename").ifBlank { item.optString("filename") }
+                    .ifBlank { "terabox_file_${index + 1}" }
+                val extension = name.substringAfterLast('.', "").lowercase()
+                    .takeIf { it.length in 1..8 && it.all(Char::isLetterOrDigit) } ?: "mp4"
+                val size = item.optLong("size", -1L).takeIf { it > 0L }
+                val thumbs = item.optJSONObject("thumbs")
+                val thumbnail = sequenceOf("url3", "url2", "url1")
+                    .mapNotNull { key -> thumbs?.optString(key)?.takeIf(::isSafeDirectUrl) }.firstOrNull()
+                add(TeraBoxFile(name, dlink, size, thumbnail, extension))
+            }
+        }.also { files ->
+            if (files.isEmpty() && failures.isNotEmpty()) error("Fallback share/download gagal: ${failures.joinToString(" | ")}")
+        }
+    }
     /**
      * Try the AnyDown-compatible shorturlinfo endpoint first, then the
      * public-share list endpoint used by other open-source resolvers.
