@@ -144,44 +144,57 @@ object TeraBoxResolver {
             }
             val token = extractJsToken(pageHtml)
                 ?: error("Token berbagi tidak ditemukan. Link mungkin dibatasi, kedaluwarsa, atau perlu kata sandi.")
-            val apiRequest = Request.Builder()
-                .url(shareInfoUrl(surl, token))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("Referer", pageUrl)
-                .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
-                .get()
-                .build()
-            val responseText = client.newCall(apiRequest).execute().use { response ->
-                if (!response.isSuccessful) error("API TeraBox mengembalikan HTTP ${response.code}.")
-                response.body?.string()?.takeIf(String::isNotBlank)
-                    ?: error("Respons daftar file TeraBox kosong.")
+            fun getApiJson(url: String, label: String): JSONObject {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Referer", pageUrl)
+                    .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
+                    .get()
+                    .build()
+                val text = client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("$label gagal (HTTP ${response.code}).")
+                    response.body?.string()?.takeIf(String::isNotBlank)
+                        ?: error("Respons $label kosong.")
+                }
+                return runCatching { JSONObject(text) }.getOrNull()
+                    ?: error("Respons $label bukan JSON yang valid.")
             }
-            val apiJson = runCatching { JSONObject(responseText) }.getOrNull()
-                ?: error("Respons API TeraBox bukan JSON yang valid.")
-            val errno = apiJson.optInt("errno", 0)
-            if (errno != 0) {
+
+            // Metadata dan daftar file adalah dua respons berbeda. Metadata menyediakan
+            // sign/timestamp untuk endpoint unduhan; /share/list menyediakan daftar file.
+            val metadataJson = runCatching {
+                getApiJson(shareMetadataUrl(surl, token), "Metadata berbagi TeraBox")
+            }.getOrNull()
+            val listJson = getApiJson(shareListUrl(surl, token), "Daftar file TeraBox")
+            val listing = if (findList(listJson) != null) listJson else metadataJson
+                ?: error("Metadata dan daftar file TeraBox tidak dapat dibaca.")
+
+            val listErrno = listJson.optInt("errno", 0)
+            if (listErrno != 0 && findList(listJson) == null) {
                 val detail = sequenceOf("errmsg", "show_msg", "message")
-                    .mapNotNull { key -> apiJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+                    .mapNotNull { key -> listJson.optString(key).takeIf { it.isNotBlank() && it != "null" } }
                     .firstOrNull()
                 error(buildString {
-                    append("TeraBox menolak permintaan (kode $errno).")
+                    append("TeraBox menolak permintaan daftar file (kode $listErrno).")
                     if (detail != null) append(" ").append(detail)
-                    if (errno == -9) append(" Link ini memerlukan verifikasi kata sandi.")
-                    else if (errno == 4000023 || errno == 450016) append(" Token halaman berbagi kedaluwarsa; coba ambil ulang link.")
+                    if (listErrno == -9) append(" Link ini memerlukan verifikasi kata sandi.")
+                    else if (listErrno == 4000023 || listErrno == 450016 || listErrno == 400210) append(" TeraBox meminta verifikasi tambahan.")
                 })
             }
-            resolveShareFiles(apiJson, token, pageUrl, cookies)
+            resolveShareFiles(metadataJson ?: JSONObject(), listing, token, pageUrl, cookies)
         }
     }
 
     private fun resolveShareFiles(
-        apiJson: JSONObject,
+        metadataJson: JSONObject,
+        listingJson: JSONObject,
         jsToken: String,
         pageUrl: String,
         cookies: String
     ): List<TeraBoxFile> {
-        val entries = findList(apiJson)
+        val entries = findList(listingJson) ?: findList(metadataJson)
             ?: error("Respons TeraBox tidak memuat daftar file. Format respons berubah atau link tidak dapat dibaca.")
         val fileEntries = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
             .filter { it.optInt("isdir", 0) != 1 && it.optString("isdir") != "1" }
@@ -193,11 +206,13 @@ object TeraBoxResolver {
             error("Tautan berbagi tidak berisi file yang dapat diunduh.")
         }
 
-        val nestedMetadata = apiJson.optJSONObject("data")
-            ?: apiJson.optJSONObject("info")
+        val nestedMetadata = metadataJson.optJSONObject("data")
+            ?: metadataJson.optJSONObject("info")
         fun metadataValue(key: String): String =
-            apiJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
+            metadataJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
                 ?: nestedMetadata?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
+                ?: listingJson.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                ?: listingJson.optJSONObject("data")?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
                 ?: ""
         val shareId = metadataValue("shareid").takeIf { it.matches(Regex("^\\d+$")) }
         val uk = sequenceOf(metadataValue("uk"), metadataValue("uk_str"))
@@ -294,8 +309,35 @@ object TeraBoxResolver {
 
     fun sharePageUrl(surl: String) = "https://www.terabox.com/sharing/link?surl=$surl"
 
-    fun shareInfoUrl(surl: String, jsToken: String) =
-        "https://www.terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
+    fun shareMetadataUrl(surl: String, jsToken: String) =
+        okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("www.terabox.com")
+            .addPathSegments("api/shorturlinfo")
+            .addQueryParameter("app_id", "250528")
+            .addQueryParameter("web", "1")
+            .addQueryParameter("channel", "dubox")
+            .addQueryParameter("clienttype", "0")
+            .addQueryParameter("jsToken", jsToken)
+            .addQueryParameter("shorturl", surl)
+            .addQueryParameter("root", "1")
+            .build()
+            .toString()
+
+    fun shareListUrl(surl: String, jsToken: String) =
+        okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("www.terabox.com")
+            .addPathSegments("share/list")
+            .addQueryParameter("app_id", "250528")
+            .addQueryParameter("web", "1")
+            .addQueryParameter("channel", "dubox")
+            .addQueryParameter("clienttype", "0")
+            .addQueryParameter("jsToken", jsToken)
+            .addQueryParameter("shorturl", surl)
+            .addQueryParameter("root", "1")
+            .build()
+            .toString()
 
     fun isSafeDirectUrl(rawUrl: String): Boolean {
         val uri = parseUri(rawUrl) ?: return false
