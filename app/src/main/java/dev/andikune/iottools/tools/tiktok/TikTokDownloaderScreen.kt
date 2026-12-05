@@ -86,6 +86,7 @@ fun TikTokDownloaderScreen() {
                 TikTokPhotoDownloader.resolve(inputUrl)
                     .onSuccess { data ->
                         photoResult = data
+                        saveToolLinkHistory(context, "tiktok", inputUrl, "Foto TikTok (${data.images.size})")
                         statusLogs = statusLogs + "[SUCCESS] ${data.images.size} foto ditemukan dalam ${System.currentTimeMillis() - started}ms."
                     }
                     .onFailure { photoFailure = it }
@@ -94,6 +95,7 @@ fun TikTokDownloaderScreen() {
                 TikTokDownloaderService.fetchVideoDetails(context, inputUrl)
                     .onSuccess { data ->
                         videoResult = data
+                        saveToolLinkHistory(context, "tiktok", inputUrl, "Video TikTok")
                         statusLogs = statusLogs + "[SUCCESS] Resolusi video selesai dalam ${System.currentTimeMillis() - started}ms."
                         statusLogs = statusLogs + "[STREAM] ${data.title.take(30)}... (${data.videoSizeFormatted})"
                     }
@@ -169,7 +171,9 @@ fun TikTokDownloaderScreen() {
                         inputUrl = it
                         errorMessage = null
                     },
-                    label = "https://www.tiktok.com/@... atau https://vt.tiktok.com/..."
+                    label = "https://www.tiktok.com/@... atau https://vt.tiktok.com/...",
+                    historyScope = "tiktok",
+                    historyTitle = "TikTok"
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
