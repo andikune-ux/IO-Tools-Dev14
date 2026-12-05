@@ -115,6 +115,7 @@ fun UcMediaSnifferScreen() {
             }.onFailure { error ->
                 if (error.message.orEmpty().startsWith("Belum ada URL media langsung")) {
                     snifferResult = SniffingResult(normalizedUrl, currentPageTitle, emptyList(), elapsed)
+                    saveToolLinkHistory(context, "uc_media_sniffer", normalizedUrl, "Halaman Web — ${currentPageTitle.take(40)}")
                     statusLogs = statusLogs + "[INFO] Browser terbuka. Tekan Play untuk menangkap request media."
                 } else {
                     errorMessage = error.message ?: "Gagal membuka halaman target."
