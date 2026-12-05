@@ -45,7 +45,7 @@ fun InstagramDownloaderScreen() {
         mutableStateOf(
             listOf(
                 "[INIT] Instagram Media Extractor siap dijalankan.",
-                "[ENGINE] Extractor HTML ringan untuk media publik; unduhan memakai AppDownloadManager."
+                "[ENGINE] Extractor JSON publik Instagram; unduhan memakai AppDownloadManager."
             )
         )
     }
