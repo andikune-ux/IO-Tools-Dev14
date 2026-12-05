@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -235,7 +239,14 @@ fun TerminalScreen() {
                 placeholder = { Text("command…", fontSize = 12.sp) },
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { runCommand(command) })
+                keyboardActions = KeyboardActions(onSend = { runCommand(command) }),
+                trailingIcon = {
+                    if (command.isNotEmpty()) {
+                        IconButton(onClick = { command = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus perintah")
+                        }
+                    }
+                }
             )
             Button(
                 onClick = { runCommand(command) },
