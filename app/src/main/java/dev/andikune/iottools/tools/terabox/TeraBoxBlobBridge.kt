@@ -98,6 +98,16 @@ internal class TeraBoxBlobBridge(context: Context) {
     }
 
     @Synchronized
+    @JavascriptInterface
+    fun fail(message: String?) {
+        failure = message?.take(500)?.ifBlank { null } ?: "JavaScript gagal mengambil Blob unduhan."
+        runCatching { output?.close() }
+        output = null
+        writingFile?.delete()
+        writingFile = null
+    }
+
+    @Synchronized
     fun close() {
         runCatching { output?.close() }
         output = null
