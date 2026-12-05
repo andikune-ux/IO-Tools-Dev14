@@ -85,6 +85,13 @@ fun InstagramDownloaderScreen() {
             isLoading = false
             result.onSuccess { data ->
                 postResult = data
+                val historyType = when {
+                    data.mediaList.size > 1 -> "Carousel (${data.mediaList.size} media)"
+                    data.mediaList.firstOrNull()?.isVideo == true ->
+                        if (inputUrl.contains("/reel/", ignoreCase = true)) "Reels" else "Video"
+                    else -> "Foto"
+                }
+                saveToolLinkHistory(context, "instagram", inputUrl, "$historyType — @${data.ownerUsername}")
                 statusLogs = statusLogs + "[SUCCESS] Media berhasil diekstrak dalam ${elapsed}ms."
                 statusLogs = statusLogs + "[AUTHOR] @${data.ownerUsername} | Tipe: ${data.mediaType.name}"
                 statusLogs = statusLogs + "[MEDIA] Ditemukan ${data.mediaList.size} item media publik."
@@ -159,7 +166,9 @@ fun InstagramDownloaderScreen() {
                     value = inputUrl,
                     onValueChange = { inputUrl = it },
                     label = "https://www.instagram.com/reel/... atau /p/...",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    historyScope = "instagram",
+                    historyTitle = "Instagram"
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
