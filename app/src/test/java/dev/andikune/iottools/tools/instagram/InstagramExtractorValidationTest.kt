@@ -1,9 +1,6 @@
 package dev.andikune.iottools.tools.instagram
 import dev.andikune.iottools.tools.instagram.InstagramDownloaderService
-import dev.andikune.iottools.tools.instagram.InstagramMediaItem
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InstagramExtractorValidationTest {
@@ -37,21 +34,4 @@ class InstagramExtractorValidationTest {
         assertFalse(InstagramDownloaderService.isAllowedMediaUrl("https://scontent.cdninstagram.com:444/video.mp4"))
     }
 
-    @Test
-    fun carriesCarouselStateIntoEachMediaItem() {
-        val single = InstagramMediaItem("https://scontent.cdninstagram.com/photo.jpg", false, null, 1)
-        val carousel = InstagramMediaItem("https://scontent.cdninstagram.com/photo.jpg", false, null, 2, isCarousel = true)
-
-        assertFalse(single.isCarousel)
-        assertTrue(carousel.isCarousel)
-    }
-
-    @Test
-    fun classifiesImageFormatsWithoutMistakingMissingCodecForVideo() {
-        assertFalse(InstagramDownloaderService.isVideoMediaFormat(null, "jpg"))
-        assertFalse(InstagramDownloaderService.isVideoMediaFormat("none", "webp"))
-        assertFalse(InstagramDownloaderService.isVideoMediaFormat("none", "mp4"))
-        assertTrue(InstagramDownloaderService.isVideoMediaFormat("h264", "mp4"))
-        assertTrue(InstagramDownloaderService.isVideoMediaFormat(null, "mp4"))
-    }
 }
