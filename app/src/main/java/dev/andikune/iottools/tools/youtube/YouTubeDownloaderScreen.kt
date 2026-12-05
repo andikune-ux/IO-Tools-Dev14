@@ -93,6 +93,7 @@ fun YouTubeDownloaderScreen() {
             isLoading = false
             result.onSuccess { data ->
                 videoResult = data
+                saveToolLinkHistory(context, "youtube", requestedUrl, "Video YouTube — ${data.title.take(48)}")
                 statusLogs = statusLogs + "[SUCCESS] Metadata video ditemukan dalam ${elapsed}ms."
                 statusLogs = statusLogs + "[TITLE] ${data.title.take(40)}..."
                 statusLogs = statusLogs + "[STREAM] ${data.formats.size} format unduhan siap (stream video dan audio)."
@@ -167,7 +168,9 @@ fun YouTubeDownloaderScreen() {
                     value = inputUrl,
                     onValueChange = { inputUrl = it },
                     label = "https://youtu.be/... atau youtube.com/watch?v=...",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    historyScope = "youtube",
+                    historyTitle = "YouTube"
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
