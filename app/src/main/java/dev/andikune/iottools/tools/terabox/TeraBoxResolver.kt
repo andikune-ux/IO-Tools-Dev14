@@ -19,6 +19,7 @@ import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import android.util.Base64
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -34,7 +35,9 @@ data class TeraBoxFile(val name: String, val directUrl: String, val sizeBytes: L
 
 object TeraBoxResolver {
     private const val RESOLVER_HOST = "teradownloader.com"
-    private const val TIMEOUT_MS = 90_000L
+    private const val FAST_DOWNLOAD_HOST = "fastdl.teradownloader.com"
+    private const val TERAFILE_WORKER_HOST = "play.terafile.workers.dev"
+    private const val TIMEOUT_MS = 180_000L
     private val shareHosts = setOf("terabox.com","terabox.app","1024terabox.com","teraboxapp.com","teraboxlink.com","terasharelink.com","teraboxshare.com","1024tera.com","4funbox.com","mirrobox.com","nephobox.com","momerybox.com","tibibox.com","freeterabox.com","terafileshare.com")
     private val directHosts = setOf(
         "terabox.com", "dubox.com", "1024tera.com", "teraboxlink.com",
@@ -60,22 +63,36 @@ object TeraBoxResolver {
         }));
         const resources = performance.getEntriesByType('resource').slice(-60).map(e => e.name || '');
         const html = document.documentElement ? document.documentElement.outerHTML.slice(0,64000) : '';
+        const location = window.location ? window.location.href : '';
         const allText = (document.title || '') + ' ' + text;
         const challenge = !!(document.querySelector('#cf-challenge-running,#challenge-form,.cf-browser-verification') ||
           document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
           /just a moment|checking your browser|verify you are human|attention required|performing security verification|enable javascript and cookies to continue/i.test(allText));
         const denied = /access denied|error 1020|403 forbidden|request blocked/i.test(allText);
-        return JSON.stringify({title:document.title || '',text:text.slice(0,8000),html:html,links:links,nodes:nodes,resources:resources,challenge:challenge,denied:denied});
+        return JSON.stringify({title:document.title || '',text:text.slice(0,8000),html:html,links:links,nodes:nodes,resources:resources,location:location,challenge:challenge,denied:denied});
       })()
     """
     private const val CLICK_BUTTON = """
       (function() {
-        const els = Array.from(document.querySelectorAll('button,a,[role="button"],input[type="button"],input[type="submit"]'));
-        const target = els.find(e => /download|generate link|get link|direct link|unduh|ambil file/.test(
-          ((e.innerText || e.textContent || e.value || '') + ' ' + (e.getAttribute('aria-label') || '')).toLowerCase()
-        ));
-        if (target) { target.click(); return 'clicked'; }
-        return 'not-found';
+        const text = document.body ? document.body.innerText : '';
+        const all = Array.from(document.querySelectorAll('button,a,[role="button"],input[type="button"],input[type="submit"]'));
+        const label = e => ((e.innerText || e.textContent || e.value || '') + ' ' + (e.getAttribute('aria-label') || '')).trim();
+        let target = null;
+        if (/finished downloading/i.test(text)) {
+          if (window.__nsioFinalDownloadClicked) return 'final-already-clicked';
+          target = all.find(e => /^download now$/i.test(label(e)));
+          if (target) window.__nsioFinalDownloadClicked = true;
+        } else if (/ready to download/i.test(text)) {
+          if (window.__nsioStartClicked) return 'start-already-clicked';
+          target = all.find(e => /^start download$/i.test(label(e)));
+          if (target) window.__nsioStartClicked = true;
+        } else if (/download your terabox video/i.test(text)) {
+          if (window.__nsioWorkingClicked) return 'working-already-clicked';
+          target = all.find(e => label(e).toLowerCase().includes('download now (working)'));
+          if (target) window.__nsioWorkingClicked = true;
+        }
+        if (target) { target.click(); return 'clicked:' + label(target); }
+        return 'not-ready';
       })()
     """
 
@@ -128,7 +145,7 @@ object TeraBoxResolver {
                 val result = AppDownloadManager.validateDirectFile(
                     directUrl = candidate.directUrl,
                     mimeType = candidate.mimeType,
-                    customHeaders = mapOf("Referer" to "https://www.terabox.com/", "User-Agent" to webView.settings.userAgentString)
+                    customHeaders = mapOf("Referer" to "https://fastdl.teradownloader.com/", "User-Agent" to webView.settings.userAgentString)
                 )
                 if (result.isSuccess) return true
                 lastCandidateError = result.exceptionOrNull()?.message
@@ -141,7 +158,7 @@ object TeraBoxResolver {
                     val target = request?.url?.toString().orEmpty()
                     if (isSafeDirectUrl(target)) { captured = fileFromUrl(target, null, null, null); return true }
                     val host = request?.url?.host?.lowercase(Locale.ROOT).orEmpty()
-                    return !(host == RESOLVER_HOST || host.endsWith(".$RESOLVER_HOST") || host == "challenges.cloudflare.com" || host.endsWith(".cloudflare.com"))
+                    return !(host == RESOLVER_HOST || host.endsWith(".$RESOLVER_HOST") || host == FAST_DOWNLOAD_HOST || host == "challenges.cloudflare.com" || host.endsWith(".cloudflare.com"))
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) pageError = "Halaman TeraDownloader gagal dibuka: " + (error?.description ?: "kesalahan jaringan") + "."
@@ -157,7 +174,6 @@ object TeraBoxResolver {
             webView.loadUrl(buildResolverUrl(raw))
             try {
                 val files = withTimeout(TIMEOUT_MS) {
-                    var clicked = false
                     var challengeSince: Long? = null
                     var lastSnapshotAt = 0L
                     while (true) {
@@ -184,7 +200,7 @@ object TeraBoxResolver {
                                         for (candidate in candidates.take(8)) {
                                             if (verifyCandidate(candidate)) return@withTimeout listOf(candidate)
                                         }
-                                        if (!clicked) { evaluate(webView, CLICK_BUTTON); clicked = true }
+                                        evaluate(webView, CLICK_BUTTON)
                                     }
                                 }
                             }
@@ -196,7 +212,7 @@ object TeraBoxResolver {
                 }
                 Result.success(files)
             } catch (_: TimeoutCancellationException) {
-                Result.failure(IllegalStateException(lastCandidateError ?: "TeraDownloader tidak menghasilkan URL unduhan dalam 90 detik. Struktur halaman mungkin berubah atau layanan tidak tersedia."))
+                Result.failure(IllegalStateException(lastCandidateError ?: "TeraDownloader tidak menghasilkan URL unduhan dalam 180 detik. Struktur halaman mungkin berubah atau layanan tidak tersedia."))
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -226,6 +242,11 @@ object TeraBoxResolver {
         val resources = obj.optJSONArray("resources") ?: JSONArray()
         val text = obj.optString("text")
         val html = obj.optString("html")
+        val location = obj.optString("location")
+        val fastName = fastDownloadFileName(location)
+        if (text.contains("Finished Downloading", ignoreCase = true)) {
+            extractFastDownloadTarget(location)?.let { target -> add(target, null, fastName) }
+        }
         val fallbackName = Regex("(?im)(?:file\\s*name|filename|nama\\s*file)\\s*[:：]\\s*([^\\r\\n]{1,180})").find(text)?.groupValues?.getOrNull(1)?.trim()
         fun add(raw: String?, label: String?, suggested: String? = null) {
             val url = raw?.trim()?.substringBefore(" ")?.trimEnd(')',']','}',',',';','.') ?: return
@@ -254,7 +275,8 @@ object TeraBoxResolver {
         val uri = parseUri(raw) ?: return false
         val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
         if (!uri.scheme.equals("https", true) || uri.userInfo != null || (uri.port != -1 && uri.port != 443)) return false
-        if (directHosts.none { host == it || host.endsWith(".$it") }) return false
+        val isTerafileWorker = host == TERAFILE_WORKER_HOST
+        if (!isTerafileWorker && directHosts.none { host == it || host.endsWith(".$it") }) return false
         val path = uri.path.orEmpty().lowercase(Locale.ROOT)
         val segments = path.split('/').filter { it.isNotBlank() }
         if (segments.any { it in setOf("s", "share", "api", "rest", "wap", "web", "folder") }) return false
@@ -263,7 +285,28 @@ object TeraBoxResolver {
         val hasDownloadRoute = segments.any { it in setOf("file", "download", "dlink", "stream", "downloadfile") }
         val queryKeys = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=').lowercase(Locale.ROOT) }.toSet()
         val hasDownloadParameter = queryKeys.any { it in setOf("dlink", "download", "filename", "file_name") }
-        return hasFileExtension || hasDownloadRoute || hasDownloadParameter
+        val encryptedWorkerFile = isTerafileWorker && path.endsWith(".vdo")
+        return hasFileExtension || hasDownloadRoute || hasDownloadParameter || encryptedWorkerFile
+    }
+
+    private fun extractFastDownloadTarget(raw: String): String? {
+        val uri = parseUri(raw) ?: return null
+        if (!uri.host.equals(FAST_DOWNLOAD_HOST, true) || !uri.scheme.equals("https", true)) return null
+        val encoded = uri.rawQuery.orEmpty().split('&').firstNotNullOfOrNull { part ->
+            if (part.substringBefore('=').equals("data", true)) part.substringAfter('=', "").takeIf { it.isNotBlank() } else null
+        } ?: return null
+        val decoded = runCatching { String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()?.trim() ?: return null
+        return decoded.takeIf { isSafeDirectUrl(it) && URI(it).host.equals(TERAFILE_WORKER_HOST, true) }
+    }
+
+    private fun fastDownloadFileName(raw: String): String? {
+        val uri = parseUri(raw) ?: return null
+        if (!uri.host.equals(FAST_DOWNLOAD_HOST, true)) return null
+        val encoded = uri.rawQuery.orEmpty().split('&').firstNotNullOfOrNull { part ->
+            if (part.substringBefore('=').equals("filename", true)) part.substringAfter('=', "").takeIf { it.isNotBlank() } else null
+        } ?: return null
+        val decoded = runCatching { var value = encoded; repeat(2) { value = URLDecoder.decode(value, "UTF-8") }; value }.getOrNull()?.trim() ?: return null
+        return decoded.takeIf { it.isNotBlank() && it.length <= 180 && !it.contains('/') && it.substringAfterLast('.', "").lowercase(Locale.ROOT) in fileExtensions }
     }
 
     private fun fileFromUrl(url: String, disposition: String?, mime: String?, length: Long?, preferred: String? = null): TeraBoxFile {
