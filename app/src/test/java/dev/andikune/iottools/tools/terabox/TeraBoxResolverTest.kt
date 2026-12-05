@@ -40,6 +40,23 @@ class TeraBoxResolverTest {
     }
 
     @Test
+    fun buildsFallbackShareListEndpoints() {
+        val defaultUrl = TeraBoxResolver.shareListUrl("AbCdEf123", "abcdef0123456789")
+        val mirrorUrl = TeraBoxResolver.shareListUrl(
+            "AbCdEf123",
+            "abcdef0123456789",
+            "www.1024tera.com"
+        )
+
+        assertTrue(defaultUrl.startsWith("https://www.terabox.com/share/list?"))
+        assertTrue(defaultUrl.contains("app_id=250528"))
+        assertTrue(defaultUrl.contains("jsToken=abcdef0123456789"))
+        assertTrue(defaultUrl.contains("shorturl=AbCdEf123"))
+        assertTrue(defaultUrl.contains("root=1"))
+        assertTrue(mirrorUrl.startsWith("https://www.1024tera.com/share/list?"))
+    }
+
+    @Test
     fun extractsTokenFromKnownPageVariants() {
         assertEquals("abcdef0123456789abcdef", TeraBoxResolver.extractJsToken("""<script>var x={"jsToken":"abcdef0123456789abcdef"};</script>"""))
         assertEquals("abcdef0123456789abcdef", TeraBoxResolver.extractJsToken("jsToken%22%3A%22abcdef0123456789abcdef%22"))
