@@ -386,7 +386,7 @@ fun CyberTextField(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 trailingIcon?.invoke()
                 if (historyScope != null) {
-                    IconButton(onClick = { showHistory = true }) {
+                    IconButton(onClick = { historyRevision++; showHistory = true }) {
                         Icon(Icons.Default.History, contentDescription = "Riwayat link", tint = PrimaryIndigoLight)
                     }
                 }
