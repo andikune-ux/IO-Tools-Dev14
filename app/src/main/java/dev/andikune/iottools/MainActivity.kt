@@ -235,7 +235,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
     }
     }
 
-    if (developerModeEnabled && !updateDialogVisible) {
+    if (developerModeEnabled && !updateDialogVisible && currentTab != MainNavigationTab.DASHBOARD) {
         SelectionContainer { appContent() }
     } else {
         // Global text selection is paused while the update dialog is visible.
