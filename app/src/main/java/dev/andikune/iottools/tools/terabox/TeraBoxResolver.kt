@@ -208,6 +208,7 @@ object TeraBoxResolver {
                     uk = uk,
                     sign = sign,
                     timestamp = timestamp,
+                    sekey = decodeShareKey(apiJson.optString("randsk")),
                     jsToken = jsToken,
                     pageUrl = pageUrl,
                     cookies = cookies
@@ -232,6 +233,7 @@ object TeraBoxResolver {
         uk: String?,
         sign: String,
         timestamp: String,
+        sekey: String,
         jsToken: String,
         pageUrl: String,
         cookies: String
@@ -251,13 +253,14 @@ object TeraBoxResolver {
             .addQueryParameter("shareid", shareId)
             .addQueryParameter("sign", sign)
             .addQueryParameter("timestamp", timestamp)
+            .addQueryParameter("type", "dlink")
             .build()
         val body = FormBody.Builder()
             .add("product", "share")
-            .add("nozip", "0")
-            .add("fid_list", "[$fsId]")
             .add("uk", uk)
             .add("primaryid", shareId)
+            .add("fid_list", "[$fsId]")
+            .add("extra", JSONObject().put("sekey", sekey).toString())
             .build()
         val request = Request.Builder()
             .url(endpoint)
@@ -278,10 +281,15 @@ object TeraBoxResolver {
         }.getOrNull()
     }
 
-    fun sharePageUrl(surl: String) = "https://www.terabox.com/wap/share/filelist?surl=$surl"
+    private fun decodeShareKey(value: String): String =
+        value.takeIf { it.isNotBlank() && it != "null" }
+            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            .orEmpty()
+
+    fun sharePageUrl(surl: String) = "https://www.terabox.com/sharing/link?surl=$surl"
 
     fun shareInfoUrl(surl: String, jsToken: String) =
-        "https://www.terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=$surl&root=1"
+        "https://www.terabox.com/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=$jsToken&shorturl=1$surl&root=1&scene="
 
     fun isSafeDirectUrl(rawUrl: String): Boolean {
         val uri = parseUri(rawUrl) ?: return false
