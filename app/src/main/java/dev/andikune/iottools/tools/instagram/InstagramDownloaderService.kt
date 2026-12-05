@@ -128,7 +128,9 @@ object InstagramDownloaderService {
             "instagram_${shortcode}_${mediaItem.index + 1}_$safeAuthor.$ext",
             "Instagram · $shortcode · item ${mediaItem.index + 1}",
             if (mediaItem.isVideo) "video/mp4" else "image/jpeg",
-            customHeaders = mapOf("Referer" to "https://www.instagram.com/")
+            customHeaders = mapOf("Referer" to "https://www.instagram.com/"),
+            acceptedContentTypes = if (mediaItem.isVideo) emptySet() else
+                setOf("image/webp", "image/png", "image/avif")
         )
     }
 
