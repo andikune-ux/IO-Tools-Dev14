@@ -7,6 +7,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import dev.andikune.iottools.tools.common.AppDownloadManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -120,6 +121,19 @@ object TeraBoxResolver {
             var loaded = false
             var pageError: String? = null
             var captured: TeraBoxFile? = null
+            var lastCandidateError: String? = null
+            val attemptedCandidates = mutableSetOf<String>()
+            suspend fun verifyCandidate(candidate: TeraBoxFile): Boolean {
+                if (!attemptedCandidates.add(candidate.directUrl)) return false
+                val result = AppDownloadManager.validateDirectFile(
+                    directUrl = candidate.directUrl,
+                    mimeType = candidate.mimeType,
+                    customHeaders = mapOf("Referer" to "https://www.terabox.com/", "User-Agent" to webView.settings.userAgentString)
+                )
+                if (result.isSuccess) return true
+                lastCandidateError = result.exceptionOrNull()?.message
+                return false
+            }
             webView.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { loaded = false }
                 override fun onPageFinished(view: WebView?, url: String?) { loaded = true }
@@ -147,7 +161,10 @@ object TeraBoxResolver {
                     var challengeSince: Long? = null
                     var lastSnapshotAt = 0L
                     while (true) {
-                        captured?.let { return@withTimeout listOf(it) }
+                        captured?.let { candidate ->
+                            captured = null
+                            if (verifyCandidate(candidate)) return@withTimeout listOf(candidate)
+                        }
                         pageError?.let { error(it) }
                         if (loaded) {
                             val now = android.os.SystemClock.elapsedRealtime()
@@ -163,7 +180,10 @@ object TeraBoxResolver {
                                         }
                                     } else {
                                         challengeSince = null
-                                        parseResolverSnapshot(state).takeIf { it.isNotEmpty() }?.let { return@withTimeout it }
+                                        val candidates = parseResolverSnapshot(state)
+                                        for (candidate in candidates.take(8)) {
+                                            if (verifyCandidate(candidate)) return@withTimeout listOf(candidate)
+                                        }
                                         if (!clicked) { evaluate(webView, CLICK_BUTTON); clicked = true }
                                     }
                                 }
@@ -176,7 +196,7 @@ object TeraBoxResolver {
                 }
                 Result.success(files)
             } catch (_: TimeoutCancellationException) {
-                Result.failure(IllegalStateException("TeraDownloader tidak menghasilkan URL unduhan dalam 90 detik. Struktur halaman mungkin berubah atau layanan tidak tersedia."))
+                Result.failure(IllegalStateException(lastCandidateError ?: "TeraDownloader tidak menghasilkan URL unduhan dalam 90 detik. Struktur halaman mungkin berubah atau layanan tidak tersedia."))
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

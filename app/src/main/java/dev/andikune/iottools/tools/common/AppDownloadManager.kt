@@ -122,6 +122,87 @@ object AppDownloadManager {
         return actual == expected || actual in accepted
     }
 
+    internal fun isHtmlPayload(contentType: String, prefix: ByteArray): Boolean {
+        val mime = contentType.substringBefore(';').trim().lowercase()
+        if (mime == "text/html" || mime == "application/xhtml+xml") return true
+        val text = String(prefix, Charsets.ISO_8859_1).trimStart().lowercase()
+        return text.startsWith("<!doctype html") || text.startsWith("<html") ||
+            text.startsWith("<head") || text.startsWith("<body") ||
+            (text.contains("<html") && (text.contains("<script") || text.contains("<title")))
+    }
+
+    /**
+     * Checks a resolver candidate before exposing it as a downloadable file.
+     * Only a small byte range is read; servers that ignore Range are closed
+     * after the signature prefix, so the full media is never downloaded here.
+     */
+    suspend fun validateDirectFile(
+        directUrl: String,
+        mimeType: String,
+        customHeaders: Map<String, String> = emptyMap()
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            require(isSecureDownloadUrl(directUrl)) { "URL unduhan tidak aman atau tidak valid." }
+            val expectedMime = resolveExpectedMime("candidate", mimeType)
+            val request = Request.Builder()
+                .url(directUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "*/*")
+                .header("Range", "bytes=0-511")
+                .apply {
+                    customHeaders.forEach { (key, value) ->
+                        if (key.isNotBlank() && value.isNotBlank()) header(key, value)
+                    }
+                }
+                .build()
+
+            executeWithSecureRedirects(
+                initialRequest = request,
+                shouldContinue = { true },
+                onCallCreated = {}
+            ).use { response ->
+                if (!response.isSuccessful) {
+                    error("Pemeriksaan URL gagal: server mengembalikan HTTP ${response.code}.")
+                }
+                val body = response.body ?: error("Server tidak mengirim isi file.")
+                val contentType = response.header("Content-Type").orEmpty()
+                if (isHtmlPayload(contentType, ByteArray(0))) {
+                    error("URL resolver mengembalikan halaman HTML/verifikasi, bukan file media.")
+                }
+                val actualMime = contentType.substringBefore(';').trim().lowercase()
+                if (actualMime == "application/json" || actualMime == "text/plain") {
+                    error("URL resolver mengembalikan respons teks/JSON, bukan file media.")
+                }
+                if (!isCompatibleContentType(expectedMime, actualMime)) {
+                    error("Tipe respons server (${actualMime.ifBlank { "tidak diketahui" }}) tidak cocok dengan $expectedMime.")
+                }
+
+                val prefix = ByteArray(512)
+                var count = 0
+                body.byteStream().use { input ->
+                    while (count < prefix.size) {
+                        val read = input.read(prefix, count, prefix.size - count)
+                        if (read <= 0) break
+                        count += read
+                    }
+                }
+                val sample = prefix.copyOf(count)
+                if (count == 0) error("Server mengembalikan file kosong.")
+                if (isHtmlPayload(contentType, sample)) {
+                    error("URL resolver mengembalikan halaman HTML, bukan file media.")
+                }
+                if (!matchesFileSignature(expectedMime, sample)) {
+                    error("Isi URL tidak memiliki signature file yang sesuai dengan $expectedMime.")
+                }
+            }
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+    }
+
     internal fun matchesFileSignature(mimeType: String, header: ByteArray): Boolean {
         if (header.isEmpty()) return false
         fun startsWith(vararg bytes: Int): Boolean =

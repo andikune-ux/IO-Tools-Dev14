@@ -1,5 +1,7 @@
 package dev.andikune.iottools.tools.terabox
 
+import dev.andikune.iottools.tools.common.AppDownloadManager
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,4 +55,22 @@ class TeraBoxResolverTest {
         assertTrue(TeraBoxResolver.isCloudflareChallenge("""{"challenge":true}"""))
         assertFalse(TeraBoxResolver.isCloudflareChallenge("""{"challenge":false}"""))
     }
+    @Test fun rejectsHtmlResponsesMasqueradingAsMedia() {
+        val html = "<!doctype html><html><head><title>Verify</title></head></html>".toByteArray()
+        val mp4 = ByteArray(16).also {
+            it[4] = 'f'.code.toByte()
+            it[5] = 't'.code.toByte()
+            it[6] = 'y'.code.toByte()
+            it[7] = 'p'.code.toByte()
+            it[8] = 'i'.code.toByte()
+            it[9] = 's'.code.toByte()
+            it[10] = 'o'.code.toByte()
+            it[11] = 'm'.code.toByte()
+        }
+        assertTrue(AppDownloadManager.isHtmlPayload("text/html; charset=UTF-8", mp4))
+        assertTrue(AppDownloadManager.isHtmlPayload("application/octet-stream", html))
+        assertFalse(AppDownloadManager.isHtmlPayload("video/mp4", mp4))
+        assertTrue(AppDownloadManager.matchesFileSignature("video/mp4", mp4))
+    }
+
 }
