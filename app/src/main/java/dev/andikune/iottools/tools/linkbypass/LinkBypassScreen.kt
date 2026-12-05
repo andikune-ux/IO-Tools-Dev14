@@ -25,6 +25,7 @@ import dev.andikune.iottools.ui.components.CyberCard
 import dev.andikune.iottools.ui.components.CyberSecondaryButton
 import dev.andikune.iottools.ui.components.CyberTerminalHeader
 import dev.andikune.iottools.ui.components.CyberTextField
+import dev.andikune.iottools.ui.components.saveToolLinkHistory
 import dev.andikune.iottools.ui.theme.AccentCyan
 import dev.andikune.iottools.ui.theme.AccentEmerald
 import dev.andikune.iottools.ui.theme.AccentRose
@@ -64,7 +65,9 @@ fun LinkBypassScreen() {
                     value = input,
                     onValueChange = { input = it; error = ""; result = null },
                     label = "Short URL",
-                    placeholder = "https://bit.ly/xxxxxx"
+                    placeholder = "https://bit.ly/xxxxxx",
+                    historyScope = "link_bypass",
+                    historyTitle = "Link Bypass"
                 )
                 Spacer(Modifier.height(12.dp))
                 CyberButton(
@@ -78,6 +81,7 @@ fun LinkBypassScreen() {
                             result = null
                             try {
                                 result = withContext(Dispatchers.IO) { LinkBypassResolver().resolve(input) }
+                                saveToolLinkHistory(context, "link_bypass", input, "Tautan Pendek — ${result?.providerName ?: "Link Bypass"}")
                             } catch (e: Exception) {
                                 error = e.message ?: "Tautan tidak dapat diproses."
                             } finally {
