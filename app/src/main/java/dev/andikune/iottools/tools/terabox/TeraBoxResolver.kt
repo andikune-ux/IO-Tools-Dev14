@@ -2,6 +2,7 @@ package dev.andikune.iottools.tools.terabox
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.FormBody
@@ -206,7 +207,6 @@ object TeraBoxResolver {
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
             .header("Referer", pageUrl)
-            .apply { if (cookies.isNotBlank()) header("Cookie", cookies) }
             .get()
             .build()
         return client.newCall(request).execute().use { response ->
