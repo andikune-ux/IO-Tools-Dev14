@@ -41,7 +41,7 @@ object InstagramDownloaderService {
 
     fun normalizeInstagramUrl(rawUrl: String): String? {
         val clean = rawUrl.trim()
-        if (clean.isBlank() || clean.length > 2048 || clean.any(Char::isISOControl)) return null
+        if (clean.isBlank() || clean.length > 2048 || clean.any { it.isISOControl() }) return null
         val uri = runCatching { URI(if ("://" in clean) clean else "https://$clean") }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.userInfo != null ||
