@@ -35,29 +35,36 @@ object TeraBoxResolver {
     private const val RESOLVER_HOST = "teradownloader.com"
     private const val TIMEOUT_MS = 90_000L
     private val shareHosts = setOf("terabox.com","terabox.app","1024terabox.com","teraboxapp.com","teraboxlink.com","terasharelink.com","teraboxshare.com","1024tera.com","4funbox.com","mirrobox.com","nephobox.com","momerybox.com","tibibox.com","freeterabox.com","terafileshare.com")
-    private val directHosts = shareHosts + "dubox.com"
+    private val directHosts = setOf(
+        "terabox.com", "dubox.com", "1024tera.com", "teraboxlink.com",
+        "teraboxcdn.com", "teraboxapp.com", "terabox.app"
+    )
+    private val fileExtensions = setOf(
+        "mp4","m4v","mov","webm","mkv","flv","avi","mp3","m4a","aac","ogg","opus","wav",
+        "jpg","jpeg","png","webp","gif","pdf","zip","rar","7z","apk","txt"
+    )
 
     private const val SNAPSHOT = """
       (function() {
         const text = document.body ? document.body.innerText : '';
-        const links = Array.from(document.querySelectorAll('a[href]')).slice(0,150).map(a => ({
+        const links = Array.from(document.querySelectorAll('a[href]')).slice(0,60).map(a => ({
           href:a.href || '', text:(a.innerText || a.textContent || '').trim().slice(0,180),
           download:a.getAttribute('download') || '',
           dataUrl:a.getAttribute('data-url') || a.getAttribute('data-link') || a.getAttribute('data-href') || ''
         }));
-        const nodes = Array.from(document.querySelectorAll('[data-url],[data-link],[data-href]')).slice(0,100).map(e => ({
+        const nodes = Array.from(document.querySelectorAll('[data-url],[data-link],[data-href]')).slice(0,50).map(e => ({
           href:e.getAttribute('href') || '', text:(e.innerText || e.textContent || '').trim().slice(0,180),
           download:e.getAttribute('download') || '',
           dataUrl:e.getAttribute('data-url') || e.getAttribute('data-link') || e.getAttribute('data-href') || ''
         }));
-        const resources = performance.getEntriesByType('resource').slice(-150).map(e => e.name || '');
-        const html = document.documentElement ? document.documentElement.outerHTML.slice(0,180000) : '';
+        const resources = performance.getEntriesByType('resource').slice(-60).map(e => e.name || '');
+        const html = document.documentElement ? document.documentElement.outerHTML.slice(0,64000) : '';
         const allText = (document.title || '') + ' ' + text;
         const challenge = !!(document.querySelector('#cf-challenge-running,#challenge-form,.cf-browser-verification') ||
           document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
-          /just a moment|checking your browser|verify you are human|attention required|cloudflare ray id|error 1020/i.test(allText));
+          /just a moment|checking your browser|verify you are human|attention required|performing security verification|enable javascript and cookies to continue/i.test(allText));
         const denied = /access denied|error 1020|403 forbidden|request blocked/i.test(allText);
-        return JSON.stringify({title:document.title || '',text:text.slice(0,14000),html:html,links:links,nodes:nodes,resources:resources,challenge:challenge,denied:denied});
+        return JSON.stringify({title:document.title || '',text:text.slice(0,8000),html:html,links:links,nodes:nodes,resources:resources,challenge:challenge,denied:denied});
       })()
     """
     private const val CLICK_BUTTON = """
@@ -78,7 +85,10 @@ object TeraBoxResolver {
             allowFileAccess = false; allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
-        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, false)
+        }
         webView.isFocusable = false
         webView.isFocusableInTouchMode = false
     }
@@ -134,19 +144,32 @@ object TeraBoxResolver {
             try {
                 val files = withTimeout(TIMEOUT_MS) {
                     var clicked = false
+                    var challengeSince: Long? = null
+                    var lastSnapshotAt = 0L
                     while (true) {
                         captured?.let { return@withTimeout listOf(it) }
                         pageError?.let { error(it) }
                         if (loaded) {
-                            val state = decodeJson(evaluate(webView, SNAPSHOT))
-                            if (state != null) {
-                                if (state.optBoolean("challenge")) error("Cloudflare meminta verifikasi interaktif. Mode WebView tersembunyi tidak dapat menyelesaikannya.")
-                                if (state.optBoolean("denied")) error("Cloudflare/TeraDownloader menolak permintaan. Coba lagi nanti.")
-                                parseResolverSnapshot(state).takeIf { it.isNotEmpty() }?.let { return@withTimeout it }
-                                if (!clicked) { evaluate(webView, CLICK_BUTTON); clicked = true }
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastSnapshotAt >= 2_500L) {
+                                lastSnapshotAt = now
+                                val state = decodeJson(evaluate(webView, SNAPSHOT))
+                                if (state != null) {
+                                    if (state.optBoolean("denied")) error("Cloudflare/TeraDownloader menolak permintaan. Coba lagi nanti.")
+                                    if (state.optBoolean("challenge")) {
+                                        if (challengeSince == null) challengeSince = now
+                                        if (now - challengeSince!! >= 20_000L) {
+                                            error("Cloudflare terus meminta verifikasi interaktif. Mode WebView tersembunyi tidak dapat menyelesaikannya.")
+                                        }
+                                    } else {
+                                        challengeSince = null
+                                        parseResolverSnapshot(state).takeIf { it.isNotEmpty() }?.let { return@withTimeout it }
+                                        if (!clicked) { evaluate(webView, CLICK_BUTTON); clicked = true }
+                                    }
+                                }
                             }
                         }
-                        delay(1_200)
+                        delay(1_000)
                     }
                     @Suppress("UNREACHABLE_CODE")
                     emptyList<TeraBoxFile>()
@@ -210,16 +233,31 @@ object TeraBoxResolver {
     fun isSafeDirectUrl(raw: String): Boolean {
         val uri = parseUri(raw) ?: return false
         val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
-        return uri.scheme.equals("https", true) && uri.userInfo == null && (uri.port == -1 || uri.port == 443) &&
-            directHosts.any { host == it || host.endsWith(".$it") }
+        if (!uri.scheme.equals("https", true) || uri.userInfo != null || (uri.port != -1 && uri.port != 443)) return false
+        if (directHosts.none { host == it || host.endsWith(".$it") }) return false
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val segments = path.split('/').filter { it.isNotBlank() }
+        if (segments.any { it in setOf("s", "share", "api", "rest", "wap", "web", "folder") }) return false
+        val extension = path.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+        val hasFileExtension = extension in fileExtensions
+        val hasDownloadRoute = segments.any { it in setOf("file", "download", "dlink", "stream", "downloadfile") }
+        val queryKeys = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=').lowercase(Locale.ROOT) }.toSet()
+        val hasDownloadParameter = queryKeys.any { it in setOf("dlink", "download", "filename", "file_name") }
+        return hasFileExtension || hasDownloadRoute || hasDownloadParameter
     }
 
     private fun fileFromUrl(url: String, disposition: String?, mime: String?, length: Long?, preferred: String? = null): TeraBoxFile {
         val name = preferred?.takeIf { it.isNotBlank() }
             ?: android.webkit.URLUtil.guessFileName(url, disposition, mime).takeIf { it.isNotBlank() && it != "downloadfile" }
             ?: fileNameFromUrl(url)
-        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it.length in 1..10 && it.all(Char::isLetterOrDigit) }
-            ?: when (mime?.substringBefore(';')?.lowercase(Locale.ROOT)) { "video/webm" -> "webm"; "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "application/pdf" -> "pdf"; else -> "mp4" }
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in fileExtensions }
+            ?: when (mime?.substringBefore(';')?.lowercase(Locale.ROOT)) {
+                "video/mp4" -> "mp4"; "video/webm" -> "webm"; "video/quicktime" -> "mov"
+                "video/x-matroska" -> "mkv"; "audio/mpeg" -> "mp3"; "audio/mp4" -> "m4a"
+                "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"
+                "image/gif" -> "gif"; "application/pdf" -> "pdf"; "application/zip" -> "zip"
+                else -> "bin"
+            }
         val finalName = if (name.substringAfterLast('.', "").isBlank()) name + "." + ext else name
         return TeraBoxFile(finalName, url, length?.takeIf { it > 0L }, null, ext)
     }

@@ -27,6 +27,8 @@ class TeraBoxResolverTest {
         val json="""{"text":"File name: sample-video.mp4","links":[
           {"href":"https://download.terabox.com/file?id=1","text":"Download","download":""},
           {"href":"https://terabox.com.evil.test/file?id=2","text":"bad","download":""},
+          {"href":"https://www.terabox.com/api/shorturlinfo?app_id=1","text":"API","download":""},
+          {"href":"https://www.terabox.com/s/1AbCdEf123","text":"Share page","download":""},
           {"href":"http://download.terabox.com/file?id=3","text":"bad","download":""}],"nodes":[],"resources":[],"html":""}"""
         val files=TeraBoxResolver.parseResolverSnapshot(json)
         assertEquals(1,files.size)
@@ -44,6 +46,10 @@ class TeraBoxResolverTest {
         assertFalse(TeraBoxResolver.isSafeDirectUrl("https://download.terabox.com.evil.test/file"))
         assertFalse(TeraBoxResolver.isSafeDirectUrl("https://user:pass@download.terabox.com/file"))
         assertTrue(TeraBoxResolver.isSafeDirectUrl("https://download.terabox.com/file"))
+        assertTrue(TeraBoxResolver.isSafeDirectUrl("https://dm-data.teraboxlink.com/download/video.mp4"))
+        assertFalse(TeraBoxResolver.isSafeDirectUrl("https://www.terabox.com/api/shorturlinfo?app_id=1"))
+        assertFalse(TeraBoxResolver.isSafeDirectUrl("https://www.terabox.com/s/1AbCdEf123"))
+        assertFalse(TeraBoxResolver.isSafeDirectUrl("https://evil-terabox.com/download/file"))
         assertTrue(TeraBoxResolver.isCloudflareChallenge("""{"challenge":true}"""))
         assertFalse(TeraBoxResolver.isCloudflareChallenge("""{"challenge":false}"""))
     }
