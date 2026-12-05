@@ -2,7 +2,6 @@ package dev.andikune.iottools.tools.instagram
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import java.net.URI
 
@@ -82,12 +81,12 @@ object InstagramDownloaderService {
     }
 
     /**
-     * Extracts public Instagram posts/Reels/carousels locally with yt-dlp.
-     * No SnapInsta, Cobalt, or anonymous third-party resolver is contacted.
+     * Temporary interface retained for the screen while the extractor is rebuilt.
      */
     suspend fun fetchPostDetails(rawUrl: String): Result<InstagramPostData> {
-        val sourceUrl = normalizeInstagramUrl(rawUrl)
-            ?: return Result.failure(IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV yang valid."))
+        if (normalizeInstagramUrl(rawUrl) == null) {
+            return Result.failure(IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV yang valid."))
+        }
         return Result.failure(
             UnsupportedOperationException("Ekstraksi Instagram sementara dinonaktifkan karena engine yt-dlp/FFmpeg telah dilepas. Fitur ini akan dibangun ulang.")
         )
