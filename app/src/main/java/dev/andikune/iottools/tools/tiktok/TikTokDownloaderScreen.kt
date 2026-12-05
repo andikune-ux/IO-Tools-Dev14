@@ -170,6 +170,10 @@ fun TikTokDownloaderScreen() {
                     onValueChange = {
                         inputUrl = it
                         errorMessage = null
+                        if (it.isBlank()) {
+                            videoResult = null
+                            photoResult = null
+                        }
                     },
                     label = "https://www.tiktok.com/@... atau https://vt.tiktok.com/...",
                     historyScope = "tiktok",
@@ -178,7 +182,7 @@ fun TikTokDownloaderScreen() {
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Action Buttons for Input: Paste, Clear
+                // Action Button for Input: Paste
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -194,21 +198,6 @@ fun TikTokDownloaderScreen() {
                         CyberActionButtonLabel("Tempel Link")
                     }
 
-                    if (inputUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                inputUrl = ""
-                                videoResult = null
-                                photoResult = null
-                                errorMessage = null
-                            },
-                            modifier = Modifier.height(42.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, SlateBorder)
-                        ) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(16.dp))
-                        }
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
