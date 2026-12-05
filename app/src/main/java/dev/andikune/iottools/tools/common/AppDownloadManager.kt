@@ -585,6 +585,133 @@ object AppDownloadManager {
         }
     }
 
+
+    /**
+     * Saves a file produced by the hidden resolver WebView through the same
+     * public Downloads/IO-Tools destination and progress state as network downloads.
+     */
+    fun startDownloadFromFile(
+        context: Context,
+        sourceFile: File,
+        suggestedFileName: String,
+        title: String,
+        mimeType: String = "application/octet-stream",
+        onSuccess: (Uri) -> Unit = {}
+    ) {
+        cancelDownload()
+        val downloadId = synchronized(downloadLock) {
+            downloadSequence.incrementAndGet().also { activeDownloadId = it }
+        }
+        val safeName = MediaStoreSaver.sanitizeFileName(suggestedFileName, "terabox_file")
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+            _downloadState.value = AppDownloadState(
+                fileName = safeName, title = title, status = DownloadStatus.ERROR,
+                statusMessage = "File hasil resolver tidak tersedia.",
+                errorMessage = "File sementara kosong atau sudah tidak ada."
+            )
+            return
+        }
+        _downloadState.value = AppDownloadState(
+            isDownloading = true, fileName = safeName, title = title,
+            progress = 0f, progressPercent = 0, speedFormatted = "Menyiapkan file...",
+            bytesDownloadedFormatted = "0 B", totalBytesFormatted = formatBytes(sourceFile.length()),
+            status = DownloadStatus.DOWNLOADING, statusMessage = "Menyimpan hasil resolver...",
+            indeterminate = false
+        )
+        try {
+            DownloadService.start(context, title)
+        } catch (error: Exception) {
+            _downloadState.value = _downloadState.value.copy(
+                isDownloading = false, status = DownloadStatus.ERROR, indeterminate = false,
+                statusMessage = "Layanan unduhan gagal dimulai.",
+                errorMessage = error.message ?: "Tidak dapat menjalankan layanan unduhan."
+            )
+            return
+        }
+        val job = CoroutineScope(Dispatchers.IO).launch {
+            var pending: MediaStoreSaver.PendingOutput? = null
+            try {
+                val total = sourceFile.length()
+                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType)
+                    ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Download/IO-Tools.")
+                pending = output
+                var copied = 0L
+                val signature = ByteArray(512)
+                var signatureSize = 0
+                sourceFile.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (!isActive || activeDownloadId != downloadId) throw CancellationException("Unduhan dibatalkan.")
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (signatureSize < signature.size) {
+                            val take = minOf(count, signature.size - signatureSize)
+                            System.arraycopy(buffer, 0, signature, signatureSize, take)
+                            signatureSize += take
+                        }
+                        output.output.write(buffer, 0, count)
+                        copied += count
+                        val percent = ((copied * 100L) / total).toInt().coerceIn(0, 100)
+                        if (activeDownloadId == downloadId) {
+                            _downloadState.value = _downloadState.value.copy(
+                                progress = (copied.toFloat() / total).coerceIn(0f, 1f),
+                                progressPercent = percent,
+                                bytesDownloadedFormatted = formatBytes(copied),
+                                statusMessage = "Menyimpan hasil resolver... $percent%"
+                            )
+                            DownloadService.update(context, title, "Menyimpan hasil resolver... $percent%", percent)
+                        }
+                    }
+                }
+                if (copied <= 0L || copied != total) throw IllegalStateException("File hasil resolver tidak lengkap.")
+                val expected = resolveExpectedMime(safeName, mimeType)
+                if (!matchesFileSignature(expected, signature.copyOf(signatureSize))) {
+                    throw IllegalStateException("Isi file hasil resolver tidak sesuai dengan format $expected.")
+                }
+                output.commit()
+                pending = null
+                sourceFile.delete()
+                val uri = output.uri
+                val finalName = MediaStoreSaver.displayName(context, uri) ?: safeName
+                val finalSize = MediaStoreSaver.fileSize(context, uri)
+                if (activeDownloadId == downloadId) {
+                    _downloadState.value = _downloadState.value.copy(
+                        isDownloading = false, progress = 1f, progressPercent = 100,
+                        speedFormatted = "Selesai", bytesDownloadedFormatted = formatBytes(finalSize),
+                        indeterminate = false, status = DownloadStatus.COMPLETED,
+                        statusMessage = "File tersimpan di folder Download/IO-Tools.",
+                        downloadedFile = output.file, downloadedUri = uri, downloadedName = finalName
+                    )
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Tersimpan: Download/IO-Tools/$finalName", Toast.LENGTH_LONG).show()
+                        onSuccess(uri)
+                    }
+                }
+            } catch (error: Exception) {
+                pending?.abort()
+                if (activeDownloadId == downloadId) {
+                    val cancelled = error is CancellationException || !isActive
+                    _downloadState.value = _downloadState.value.copy(
+                        isDownloading = false, indeterminate = false,
+                        status = if (cancelled) DownloadStatus.IDLE else DownloadStatus.ERROR,
+                        statusMessage = if (cancelled) "Unduhan dibatalkan." else "Gagal menyimpan: ${error.message}",
+                        errorMessage = if (cancelled) null else error.message
+                    )
+                }
+                if (error !is CancellationException && isActive) {
+                    withContext(Dispatchers.Main) {
+                        if (activeDownloadId == downloadId) Toast.makeText(context, "Gagal menyimpan file: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally {
+                DownloadService.finish(context)
+            }
+        }
+        synchronized(downloadLock) {
+            if (activeDownloadId == downloadId) activeJob = job else job.cancel()
+        }
+    }
+
     fun cancelDownload() {
         synchronized(downloadLock) {
             activeDownloadId = downloadSequence.incrementAndGet()
