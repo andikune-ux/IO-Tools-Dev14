@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,7 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.andikune.iottools.tools.common.AppDownloadManager
 import dev.andikune.iottools.tools.common.DownloadStatus
+import dev.andikune.iottools.ui.components.CyberTextField
 import dev.andikune.iottools.ui.components.DownloadProgressCard
+import dev.andikune.iottools.ui.components.saveToolLinkHistory
 import dev.andikune.iottools.ui.theme.AccentCyan
 import dev.andikune.iottools.ui.theme.AccentEmerald
 import dev.andikune.iottools.ui.theme.AccentRose
@@ -117,14 +118,14 @@ fun TeraBoxDownloaderScreen() {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = SlateElevated), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+                    CyberTextField(
                         value = link,
                         onValueChange = { link = it; error = null },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Link berbagi TeraBox") },
-                        placeholder = { Text("https://www.terabox.com/s/...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp)
+                        label = "Link berbagi TeraBox",
+                        placeholder = "https://www.terabox.com/s/...",
+                        historyScope = "terabox",
+                        historyTitle = "TeraBox"
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = ::pasteLink, modifier = Modifier.weight(1f)) {
