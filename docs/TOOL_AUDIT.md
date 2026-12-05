@@ -15,7 +15,7 @@ This document distinguishes implemented code from verified runtime behavior. A s
 | Privacy Vault | Secure password generation, versioned PBKDF2/AES-GCM notes, TOTP/HMAC-SHA1 with Android Keystore | Password/Base32/RFC 6238/crypto regression tests added; TOTP persistence is explicit | Keystore invalidation/restore, legacy migration, wrong-passphrase UX and device-specific crypto providers |
 | Audio & Video | MediaExtractor/MediaMuxer metadata, AAC/AMR demux, keyframe trim with rotation metadata, scaled frame capture | Timestamp validation regression tests added; device codec behavior not verified | Codec/container combinations, variable frame rate, rotation, long media, muxer support and device codec compatibility |
 | Web-to-APK | Generated Gradle project, manifest, standalone WebView container and ZIP export | Added config validation and generated runtime-permission regression tests; initial download URL and filename validation hardened | Real project import/build/install, HTTPS sites, file picker, camera/mic/location permission prompts and DownloadManager redirect behavior |
-| TikTok / YouTube / Instagram / TeraBox | YouTube, Instagram and TikTok public media extraction use local yt-dlp; TeraBox supports a user-controlled Cloudflare Worker resolver | URL/CDN, safe format selector, carousel routing and Worker endpoint regression tests added; audio/video merge selection hardened | YouTube/Instagram/TikTok device-level extraction and downloads; TikTok watermark-free format availability; TeraBox Worker deployment, auth, public-share and download behavior |
+| TikTok / YouTube / Instagram | Public media extraction uses the shared local media extraction engine | URL/CDN validation, safe format selector, carousel routing and audio/video merge selection hardened | Device-level extraction and downloads; TikTok watermark-free format availability |
 | UC Media Sniffer | Static HTML scan plus embedded WebView network-request and video-element capture; progressive, HLS and DASH classification, with MIME-based extensionless support when a MIME hint is available | URL/media classification and extensionless MIME regression tests added; WebView and download behavior not device-verified | Player interaction, request headers/referrer, HLS/DASH extraction, dynamic players, blob/DRM limitations and false positives |
 | Download Manager | OkHttp streaming, progress state, MediaStore output, share/play, cancellation, per-hop HTTPS redirect validation, exact MIME and file-signature checks | URL/MIME/signature/extension helper regression tests added; runtime transfer tests not yet run | Real HTTP interruption, content-length mismatch, disk full, duplicate names, redirect chains, and Android 7–9 storage behavior |
 
@@ -42,7 +42,7 @@ Do not publish a release APK until all of the following are true:
 
 ## External implementation research (2026-11-08)
 
-The current resolver implementation is not production-reliable: it depends on hard-coded public Piped/Invidious/Cobalt/loader.to instances, an Instagram embed HTML pattern plus third-party converters, and several unverified TeraBox resolver endpoints. These endpoints are not stable service contracts. Empty catches also hide which upstream failed and why.
+The remaining media resolver implementations require ongoing reliability checks because third-party service endpoints are not stable service contracts. Empty catches also hide which upstream failed and why.
 
 ### Public projects reviewed
 
@@ -53,7 +53,6 @@ The current resolver implementation is not production-reliable: it depends on ha
 | [NewPipe](https://github.com/TeamNewPipe/NewPipe) / NewPipe Extractor | Extractor-per-service architecture and site parsing when no suitable official API exists | GPL-3.0; NewPipe's own README warns against publishing NewPipe or forks on Google Play. Treat as a reference unless licensing/distribution is reviewed |
 | [parth-dl](https://github.com/parthmax2/parth-dl) | Instagram public-post extraction with layered public paths, rate limiting, retry/backoff, resumable transfer, and structured errors | MIT, but Python package; adapt the architecture or use a separately isolated runtime rather than copying Python implementation into Kotlin |
 | [Instaloader](https://github.com/instaloader/instaloader) | Mature Instagram media and metadata model; documents the difference between public content and session-required content | MIT; authenticated modes require the user's own valid session. Do not collect passwords or silently reuse browser credentials |
-| [Paidguy/terabox-api](https://github.com/Paidguy/terabox-api) | Multi-strategy public-share resolution, typed error responses, expiring-link recovery, and HLS proxy pattern | MIT, but requires a self-hosted Cloudflare Worker and an account session cookie. Do not embed a personal cookie or depend on an unknown public deployment |
 | [Android WebViewClient reference](https://developer.android.com/reference/android/webkit/WebViewClient) | `shouldInterceptRequest` can observe many network resource requests made by an embedded page | Does not observe `javascript:` or `blob:` URLs and only sees the initial URL on redirects; must combine with safe DOM/player instrumentation and explain unsupported cases |
 | [Media3 download guide](https://developer.android.com/media/media3/exoplayer/downloading-media) | Dedicated DownloadService/DownloadManager model for managed background downloads and supported HLS/DASH media | Use only for media the user is authorized to download; DRM-protected streams remain unsupported |
 
@@ -67,7 +66,6 @@ SnapNet is GPL-3.0 and builds on youtubedl-android (also GPL-3.0). Its README ex
 
 1. **YouTube:** replace the brittle chain of anonymous public API instances with a maintained extractor engine. First prototype yt-dlp Android integration in an isolated branch and measure APK size, ABI coverage, runtime support (including EJS), startup, metadata, format selection, and a permitted test download. Compare NewPipe Extractor as an alternative only after GPL-3.0 and distribution implications are reviewed. Never label a stream as MP4 unless the extractor reports a compatible muxed format or the app successfully merges separate audio/video streams.
 2. **Instagram:** use the local yt-dlp extractor for public posts, Reels, and carousel entries. Re-resolve media at download time rather than relying on expiring CDN URLs. Return clear login-wall/private-content errors. Do not automate login or bypass private-account restrictions.
-3. **TeraBox:** stop treating unknown third-party resolver endpoints as dependable. Prefer a user-controlled/self-hosted integration based on documented public-share behavior, with explicit session setup if required, secrets stored server-side, expiry recovery, and typed upstream errors. No session cookie may be hard-coded in the APK or committed to Git.
 4. **UC Media Sniffer:** change from fetching static HTML only to a controlled in-app browser capture flow. Collect network resource URLs and player metadata, classify direct MP4/WebM and HLS/DASH manifests, deduplicate and validate candidates, and preserve the required request headers/referrer where allowed. Explicitly report that blob URLs, DRM, login-protected media, and inaccessible cross-origin resources may not be downloadable.
 5. **Shared transfer layer:** validate response status, content type, byte signature, size, and final file before reporting success. For HLS/DASH, use a manifest-aware downloader rather than saving the manifest as if it were an MP4. Keep cancellation, progress, retry limits, and MediaStore error propagation.
 6. **Per-feature workflow:** fix one tool at a time, add deterministic unit tests and mock-server integration tests, run the full unit/build pipeline, inspect logs and audit that feature, then move to the next tool. Real-device validation remains a separate release gate.
@@ -140,19 +138,6 @@ Both source fixes are committed on the working branch. The next GitHub Actions r
 - TikTok page URLs now use an exact allowlist for supported TikTok/Douyin hosts instead of accepting arbitrary subdomains. Media CDN hosts receive DNS-label, credential, IP-like host, URL-length and port validation before preview or extraction.
 - Video downloads explicitly remux the selected stream to MP4 before accepting the output; audio/video temporary filenames are app-generated rather than derived from remote titles, and cache-directory creation failures are surfaced clearly.
 - Remaining verification: CI compile/unit tests and device-level tests against public, authorized Reels, single-photo posts, and carousel posts. yt-dlp's Instagram extractor can change with platform updates, so no universal availability claim is made.
-
-
-## TeraBox downloader — focused repair pass (2026-11-09)
-
-- Removed all four hard-coded third-party resolver endpoints. The app no longer sends user share URLs to anonymous resolver services or silently swallows resolver failures.
-- Added an adapter for the self-hosted [Paidguy/terabox-api Cloudflare Worker](https://github.com/Paidguy/terabox-api), using its documented `GET /api/resolve?link=...` response envelope and first `files[]` item.
-- Added a Worker endpoint field in the app. The endpoint is stored locally as a non-secret setting; the optional API key is masked in the UI, kept in app memory only, and forwarded in the Authorization header for both resolve and download requests.
-- Enforced HTTPS for the configured Worker endpoint and required returned `download_url` / `stream_url` resources to use the same HTTPS origin. This prevents a malformed Worker response from redirecting the download manager to an unrelated host.
-- Parsed the Worker error codes into user-readable messages, including unauthorized, rate-limited, password-required, verification-required and expired-session cases.
-- Preserved the original TeraBox share URL for sharing; download output now uses the Worker-provided MIME type rather than assuming every file is MP4.
-- Added regression tests for TeraBox share URL hosts/schemes and secure Worker endpoint validation.
-- Setup requirement: deploy your own Worker, configure `TERABOX_COOKIE` as a server-side secret (for example `wrangler secret put TERABOX_COOKIE`), optionally configure `API_KEY` (the app sends `Authorization: Bearer ...`), then enter the HTTPS Worker origin in the app. Never put a TeraBox session cookie into the APK, app UI, source code or Git repository.
-- Remaining verification: deploy and test a Worker against an authorized public share, including metadata response, file bytes, Range/resume behavior, and expired-link recovery. The Android integration deliberately does not claim to work until a Worker endpoint is configured.
 
 
 ## Web-to-APK Builder — focused repair pass (2026-11-09)
@@ -296,16 +281,6 @@ Both source fixes are committed on the working branch. The next GitHub Actions r
 - Removed the fake constant download ID from the native download helper; it no longer claims to return a real transfer identifier.
 - Added regression tests for output filename sanitization and secure stream URL validation.
 - Remaining verification: exercise MediaStore collection paths and duplicate names on Android 10+, legacy file creation on Android 7–9, FileProvider sharing, and real CDN redirects on devices.
-
-
-## TeraBox Direct Engine — focused repair pass (2026-11-09)
-
-- Corrected the Worker setup guide to match the implemented multi-file UI and the upstream API's password-protected share support.
-- Preserved the leading `1` in path-based share IDs, matching the upstream Worker response contract (`share.id`); added coverage for `surl` query links with and without that marker.
-- Hardened bounded Worker response reading: a temporary zero-byte stream read no longer stalls the parser, non-positive limits are rejected, and bodies larger than the configured 2 MB cap fail while a body exactly at the cap remains valid.
-- Added user-readable handling for Worker `budget_exhausted`, upstream availability/shape errors, and invalid-parameter errors.
-- Added JVM regression coverage for response stream edge cases and share-ID parsing.
-- Remaining verification: deploy a user-controlled Worker, run the upstream smoke test against an authorized public file and password-protected share, then verify multi-file folders, Range/resume, API-key auth, expired-link recovery and MediaStore output on an Android device. The app does not claim live TeraBox extraction until a real Worker deployment is configured and exercised.
 
 
 ## Device Command Center implementation (2026-11-10)
