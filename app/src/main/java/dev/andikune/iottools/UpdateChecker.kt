@@ -4,6 +4,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 internal data class UpdateCheckResult(
@@ -62,11 +63,23 @@ internal object UpdateChecker {
             } else null
 
             val bodyText = release.optString("body").trim()
+            val publishedTags = (0 until releases.length())
+                .mapNotNull { releases.optJSONObject(it) }
+                .filterNot { it.optBoolean("draft", true) }
+                .map { it.optString("tag_name").trim() }
+                .filter { it != tag && parseVersion(it.removePrefix("v").removePrefix("V")) != null }
+            val previousTag = publishedTags.maxWithOrNull { first, second ->
+                compareVersions(
+                    first.removePrefix("v").removePrefix("V"),
+                    second.removePrefix("v").removePrefix("V")
+                )
+            }
             val commitDetails = extractSection(bodyText, "Rincian Commit", "Informasi Rilis")
+                .ifBlank { fetchCommitDetails(previousTag, tag) }
             val releaseNotes = extractSection(bodyText, "Deskripsi Pembaruan", "Rincian Commit")
                 .ifBlank {
                     commitDetails.ifBlank {
-                        "Pembaruan versi $latest tersedia. Catatan rilis belum diisi pada halaman GitHub untuk versi ini."
+                        "Pembaruan versi $latest tersedia. Catatan rilis dan riwayat commit belum dapat diambil dari GitHub."
                     }
                 }
             return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
@@ -96,6 +109,51 @@ internal object UpdateChecker {
             }
         ) ?: return null
         return candidates.firstOrNull { it.optString("tag_name") == latestTag }
+    }
+
+    private fun fetchCommitDetails(previousTag: String?, latestTag: String): String {
+        val encodedLatest = URLEncoder.encode(latestTag, "UTF-8").replace("+", "%20")
+        val endpoint = if (!previousTag.isNullOrBlank()) {
+            val encodedPrevious = URLEncoder.encode(previousTag, "UTF-8").replace("+", "%20")
+            "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/compare/$encodedPrevious...$encodedLatest?per_page=100"
+        } else {
+            "https://api.github.com/repos/andikune-ux/IO-Tools-Dev14/commits?sha=$encodedLatest&per_page=30"
+        }
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+            .build()
+        val response = runCatching { client.newCall(request).execute() }.getOrNull() ?: return ""
+        return response.use {
+            if (!it.isSuccessful) return@use ""
+            val payload = it.body?.string()?.takeIf { raw -> raw.length <= 2_000_000 } ?: return@use ""
+            val commits = if (previousTag.isNullOrBlank()) {
+                runCatching { JSONArray(payload) }.getOrNull()
+            } else {
+                runCatching { JSONObject(payload).optJSONArray("commits") }.getOrNull()
+            } ?: return@use ""
+            val entries = (0 until minOf(commits.length(), 40)).mapNotNull { index ->
+                val item = commits.optJSONObject(index) ?: return@mapNotNull null
+                val commit = item.optJSONObject("commit") ?: return@mapNotNull null
+                val message = commit.optString("message").trim()
+                if (message.isBlank()) return@mapNotNull null
+                val subject = message.lineSequence().firstOrNull().orEmpty().take(240)
+                val body = message.lineSequence().drop(1).joinToString("\n").trim().take(700)
+                buildString {
+                    append("- ")
+                    append(item.optString("sha").take(7))
+                    append(" — ")
+                    append(subject)
+                    if (body.isNotBlank()) {
+                        append("\n  ")
+                        append(body.replace("\n", "\n  "))
+                    }
+                }
+            }
+            if (entries.isEmpty()) "" else
+                ("Riwayat commit diambil otomatis dari GitHub:\n\n" + entries.joinToString("\n\n")).take(18_000)
+        }
     }
 
     private fun extractSection(body: String, heading: String, nextHeading: String): String {
