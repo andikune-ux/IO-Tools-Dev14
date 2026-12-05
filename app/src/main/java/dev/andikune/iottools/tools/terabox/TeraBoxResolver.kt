@@ -295,8 +295,16 @@ object TeraBoxResolver {
         val encoded = uri.rawQuery.orEmpty().split('&').firstNotNullOfOrNull { part ->
             if (part.substringBefore('=').equals("data", true)) part.substringAfter('=', "").takeIf { it.isNotBlank() } else null
         } ?: return null
-        val decoded = runCatching { String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()?.trim() ?: return null
-        return decoded.takeIf { isSafeDirectUrl(it) && URI(it).host.equals(TERAFILE_WORKER_HOST, true) }
+        // Fast Download's query may carry standard or URL-safe Base64, sometimes
+        // with '+' already converted to spaces by an intermediate URL parser.
+        val normalized = encoded.replace(" ", "+")
+        val decoded = sequenceOf(Base64.DEFAULT, Base64.URL_SAFE)
+            .mapNotNull { flags -> runCatching { String(Base64.decode(normalized, flags), Charsets.UTF_8).trim() }.getOrNull() }
+            .firstOrNull { candidate ->
+                isSafeDirectUrl(candidate) &&
+                    runCatching { URI(candidate).host.equals(TERAFILE_WORKER_HOST, true) }.getOrDefault(false)
+            } ?: return null
+        return decoded
     }
 
     private fun fastDownloadFileName(raw: String): String? {
