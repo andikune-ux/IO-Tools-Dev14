@@ -331,6 +331,15 @@ object AppDownloadManager {
                         )
                     }
 
+                    // For explicitly accepted image variants, preserve the server's real
+                    // format instead of writing WebP/PNG bytes into a JPEG file.
+                    val actualMime = contentType.substringBefore(';').trim().lowercase()
+                    val downloadMime = if (
+                        expectedMime.startsWith("image/") &&
+                        actualMime in acceptedContentTypes.map { it.substringBefore(';').trim().lowercase() }.toSet()
+                    ) actualMime else expectedMime
+                    val downloadFileName = ensureExtension(safeName, downloadMime)
+
                     val totalLength = body.contentLength()
                     val hasLength = totalLength > 0
                     publish {
@@ -419,8 +428,8 @@ object AppDownloadManager {
                     ) {
                         throw IllegalStateException("File yang diterima berisi halaman HTML, bukan file unduhan.")
                     }
-                    if (!matchesFileSignature(expectedMime, signatureBuffer.copyOf(signatureSize))) {
-                        throw IllegalStateException("Isi file tidak sesuai dengan format $expectedMime.")
+                    if (!matchesFileSignature(downloadMime, signatureBuffer.copyOf(signatureSize))) {
+                        throw IllegalStateException("Isi file tidak sesuai dengan format $downloadMime.")
                     }
 
                     output.commit()
@@ -431,6 +440,7 @@ object AppDownloadManager {
 
                     publish {
                         it.copy(
+                            fileName = downloadFileName,
                             isDownloading = false,
                             progress = 1f,
                             progressPercent = 100,
