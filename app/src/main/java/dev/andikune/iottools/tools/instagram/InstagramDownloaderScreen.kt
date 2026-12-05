@@ -45,7 +45,7 @@ fun InstagramDownloaderScreen() {
         mutableStateOf(
             listOf(
                 "[INIT] Instagram Media Extractor siap dijalankan.",
-                "[ENGINE] yt-dlp lokal untuk Post, Reels, Carousel & IGTV publik."
+                "[ENGINE] Extractor HTML ringan untuk media publik; unduhan memakai AppDownloadManager."
             )
         )
     }
