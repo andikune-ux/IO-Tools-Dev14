@@ -245,14 +245,12 @@ fun MainAppScreen(initialCrashLog: String? = null) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Aplikasi sebelumnya berhenti secara tidak normal. Log crash:")
-                    SelectionContainer {
-                        Text(
-                            text = crashLog.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 12,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = crashLog.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 12,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
             },
             confirmButton = {
