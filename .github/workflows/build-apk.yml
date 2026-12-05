@@ -145,26 +145,39 @@ jobs:
         if: needs.build.outputs.publish_ready == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/fix/io-tools-hardening-and-tool-audit')
         shell: bash
         run: |
-          PREVIOUS_TAG="$(git tag --list 'v1.4.0-*' --sort=-version:refname | head -n 1)"
+          PREVIOUS_TAG="$(git tag --merged "$GITHUB_SHA" --list 'v1.4.0-*' --sort=-version:refname | head -n 1)"
           if [[ -n "$PREVIOUS_TAG" ]]; then
             RANGE="$PREVIOUS_TAG..$GITHUB_SHA"
           else
             RANGE="$GITHUB_SHA"
           fi
 
+          DESCRIPTION="$(git log "$RANGE" --reverse --format='- %s%n%b')"
+          COMMIT_DETAILS="$(git log "$RANGE" --reverse --format='- %h — %s%n%b')"
+          if [[ -z "$COMMIT_DETAILS" ]]; then
+            DESCRIPTION="- Tidak ada commit baru sejak rilis sebelumnya."
+            COMMIT_DETAILS="$(git log -1 "$GITHUB_SHA" --format='- %h — %s%n%b')"
+            if [[ -z "$COMMIT_DETAILS" ]]; then
+              COMMIT_DETAILS="- Pesan commit tidak tersedia pada checkout GitHub Actions."
+            fi
+          fi
+          if [[ -z "$DESCRIPTION" ]]; then
+            DESCRIPTION="$COMMIT_DETAILS"
+          fi
+
           {
             echo "### Deskripsi Pembaruan"
             echo
-            git log "$RANGE" --reverse --format='- %s%n%b'
+            printf '%s\n' "$DESCRIPTION"
             echo
             echo "### Rincian Commit"
             echo
-            git log "$RANGE" --reverse --format='- %h — %s%n%b'
+            printf '%s\n' "$COMMIT_DETAILS"
             echo
             echo "### Informasi Rilis"
-            echo "- Paket: `dev.andikune.iottools`"
-            echo "- Nama versi: `1.4.0-${{ github.run_number }}`"
-            echo "- Kode versi: `${{ github.run_number }}`"
+            echo "- Paket: dev.andikune.iottools"
+            echo "- Nama versi: 1.4.0-\${{ github.run_number }}"
+            echo "- Kode versi: \${{ github.run_number }}"
             echo "- APK ditandatangani melalui GitHub Actions."
             echo "- Pembaruan harus menggunakan kunci tanda tangan aplikasi yang sama."
           } > release-notes.md
