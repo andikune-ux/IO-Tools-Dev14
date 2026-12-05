@@ -113,7 +113,8 @@ object TeraBoxResolver {
 
     private const val CAPTURE_BLOB = """
       (function() {
-        if (window.__nsioBlobCaptureStarted || !window.__nsioBlobQueue || !window.__nsioBlobQueue.length) return 'waiting';
+        if (window.__nsioBlobCaptureStarted) return 'waiting';
+        if (!window.__nsioBlobQueue) window.__nsioBlobQueue = [];
         let item = window.__nsioBlobQueue.find(x => x && x.blob instanceof Blob && x.blob.size > 0);
         if (!item) {
           const anchor = Array.from(document.querySelectorAll('a[href^="blob:"]')).find(a => a.href);
@@ -147,7 +148,9 @@ object TeraBoxResolver {
             if (!window.NSIOBlobBridge.finish()) throw new Error('File Blob gagal diselesaikan.');
             window.__nsioBlobCaptureDone = true;
           } catch (error) {
-            window.__nsioBlobCaptureError = String(error && error.message || error);
+            const message = String(error && error.message || error);
+            window.__nsioBlobCaptureError = message;
+            if (window.NSIOBlobBridge) window.NSIOBlobBridge.fail(message);
           }
         })();
         return 'started';
@@ -299,6 +302,10 @@ object TeraBoxResolver {
                 webView.removeJavascriptInterface("NSIOBlobBridge")
                 blobBridge.close()
                 Result.failure(IllegalStateException(blobBridge.failure ?: lastCandidateError ?: "TeraDownloader tidak menghasilkan file akhir dalam 180 detik. Pastikan proses Fast Download selesai dan tombol unduhan akhir menghasilkan file yang didukung."))
+            } catch (failure: Throwable) {
+                webView.removeJavascriptInterface("NSIOBlobBridge")
+                blobBridge.close()
+                throw failure
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
