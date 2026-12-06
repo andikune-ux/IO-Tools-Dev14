@@ -292,8 +292,15 @@ fun TeraBoxDownloaderScreen() {
         if (webViewVisible) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))) {
                 AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
-                if (pageLoading || !pageReady) {
+                if (pageLoading) {
                     TeraBoxWebViewSkeleton()
+                } else if (!pageReady && error != null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(SlateElevated).padding(18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Halaman gagal dimuat. Periksa pesan kesalahan di atas, lalu tekan Muat ulang.", color = TextSecondary)
+                    }
                 }
             }
         } else {
