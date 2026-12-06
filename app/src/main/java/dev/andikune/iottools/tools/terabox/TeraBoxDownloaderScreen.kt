@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +38,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,16 +56,15 @@ import dev.andikune.iottools.ui.theme.SlateCanvas
 import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
 fun TeraBoxDownloaderScreen() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val webView = remember(context) { WebView(context) }
     var link by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
     var pageTitle by remember { mutableStateOf("Tempel tautan berbagi TeraBox untuk membuka halaman") }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -98,10 +95,12 @@ fun TeraBoxDownloaderScreen() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 loading = true
+                canGoBack = view?.canGoBack() == true
                 pageTitle = "Memuat halaman…"
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 loading = false
+                canGoBack = view?.canGoBack() == true
                 pageTitle = view?.title?.takeIf { it.isNotBlank() } ?: "Halaman TeraBox"
             }
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -147,7 +146,7 @@ fun TeraBoxDownloaderScreen() {
         }
     }
 
-    BackHandler(enabled = webView.canGoBack()) { webView.goBack() }
+    BackHandler(enabled = canGoBack) { webView.goBack() }
 
     Column(
         modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(12.dp),
@@ -174,7 +173,7 @@ fun TeraBoxDownloaderScreen() {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { if (webView.canGoBack()) webView.goBack() }, enabled = webView.canGoBack()) {
+                    OutlinedButton(onClick = { if (canGoBack) webView.goBack() }, enabled = canGoBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = null); Text(" Kembali")
                     }
                     Text(pageTitle, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
