@@ -3,21 +3,30 @@ package dev.andikune.iottools.tools.terabox
 import android.content.ClipboardManager
 import android.content.Context
 import android.webkit.DownloadListener
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebChromeClient
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -27,19 +36,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -56,22 +68,30 @@ import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun TeraBoxDownloaderScreen() {
     val context = LocalContext.current
     val webView = remember(context) { WebView(context) }
     var link by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
+    var webViewVisible by remember { mutableStateOf(false) }
+    var pageLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
-    var pageTitle by remember { mutableStateOf("Tempel tautan berbagi TeraBox untuk membuka halaman") }
+    var pageReady by remember { mutableStateOf(false) }
+    var loadGeneration by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun pasteLink() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val pasted = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
-        if (pasted.isBlank()) Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
-        else { link = pasted.trim(); error = null }
+        if (pasted.isBlank()) {
+            Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
+        } else {
+            // This field is exclusively the user's TeraBox share link, never a resolver/current-page URL.
+            link = pasted.trim()
+            error = null
+        }
     }
 
     fun openLink() {
@@ -80,32 +100,89 @@ fun TeraBoxDownloaderScreen() {
             return
         }
         error = null
-        loading = true
-        pageTitle = "Memuat halaman TeraBox…"
-        saveToolLinkHistory(context, "terabox", link, "Halaman dibuka di WebView")
+        webViewVisible = true
+        pageReady = false
+        pageLoading = true
+        canGoBack = false
+        loadGeneration += 1
+        saveToolLinkHistory(context, "terabox", link.trim(), "Halaman dibuka di WebView")
         webView.loadUrl(TeraBoxResolver.buildResolverUrl(link.trim()))
+    }
+
+    fun closeWebView() {
+        webView.stopLoading()
+        webViewVisible = false
+        pageLoading = false
+        pageReady = false
+        canGoBack = false
+    }
+
+    LaunchedEffect(loadGeneration, pageLoading) {
+        if (pageLoading && webViewVisible) {
+            delay(60_000L)
+            if (pageLoading && webViewVisible) {
+                pageLoading = false
+                error = "Halaman terlalu lama dimuat. Periksa koneksi lalu tekan Muat ulang."
+            }
+        }
     }
 
     DisposableEffect(webView) {
         TeraBoxResolver.configure(webView)
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (newProgress >= 100) {
+                    pageLoading = false
+                    pageReady = true
+                } else if (webViewVisible) {
+                    pageLoading = true
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                loading = true
+                pageLoading = true
+                pageReady = false
                 canGoBack = view?.canGoBack() == true
-                pageTitle = "Memuat halaman…"
             }
+
             override fun onPageFinished(view: WebView?, url: String?) {
-                loading = false
                 canGoBack = view?.canGoBack() == true
-                pageTitle = view?.title?.takeIf { it.isNotBlank() } ?: "Halaman TeraBox"
+                // Do not display page title or URL: both may reveal resolver/domain details.
+                if (view?.progress == 100) {
+                    pageLoading = false
+                    pageReady = true
+                }
             }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val uri = request?.url ?: return false
-                // Keep redirects and navigation inside the embedded browser; never launch an external browser.
-                return !uri.scheme.equals("https", true)
+                val scheme = request?.url?.scheme?.lowercase(Locale.ROOT) ?: return false
+                // HTTP(S) redirects, including domain/subdomain changes, stay inside this WebView.
+                if (scheme == "https" || scheme == "http") return false
+                Toast.makeText(context, "Tautan eksternal diblokir demi keamanan.", Toast.LENGTH_SHORT).show()
+                return true
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, loadError: WebResourceError?) {
+                if (request?.isForMainFrame == true) {
+                    pageLoading = false
+                    pageReady = false
+                    error = "Halaman gagal dimuat. Periksa koneksi lalu tekan Muat ulang."
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                response: android.webkit.WebResourceResponse?
+            ) {
+                if (request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 400) {
+                    pageLoading = false
+                    pageReady = false
+                    error = "Halaman menolak permintaan (HTTP ${response?.statusCode}). Coba muat ulang atau selesaikan verifikasi jika diminta."
+                }
             }
         }
         webView.setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
@@ -113,8 +190,7 @@ fun TeraBoxDownloaderScreen() {
                 error = "Tautan unduhan tidak lolos validasi keamanan. File tidak diunduh."
                 return@DownloadListener
             }
-            val name = URLUtil.guessFileName(url, disposition, mimeType)
-                .ifBlank { "terabox_file" }
+            val name = URLUtil.guessFileName(url, disposition, mimeType).ifBlank { "terabox_file" }
             val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
             val mime = mimeType?.takeIf { it.isNotBlank() } ?: when (extension) {
                 "mp4", "m4v" -> "video/mp4"
@@ -145,46 +221,131 @@ fun TeraBoxDownloaderScreen() {
         }
     }
 
-    BackHandler(enabled = canGoBack) { webView.goBack() }
+    BackHandler(enabled = webViewVisible) {
+        if (canGoBack && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            closeWebView()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("TERABOX DOWNLOADER", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-        Text("Buka halaman resolver di WebView. Alamat situs tidak ditampilkan pada antarmuka NSiO; situs tetap menerima URL dan navigasi aslinya.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Tempel tautan berbagi TeraBox. Alamat situs dan perpindahan domain tidak ditampilkan di antarmuka NSiO.",
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodySmall
+        )
         Card(colors = CardDefaults.cardColors(containerColor = SlateElevated), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CyberTextField(
-                    value = link, onValueChange = { link = it; error = null },
+                    value = link,
+                    onValueChange = { link = it; error = null },
                     modifier = Modifier.fillMaxWidth(),
-                    label = "Link berbagi TeraBox", placeholder = "https://www.terabox.com/s/...",
-                    historyScope = "terabox", historyTitle = "TeraBox"
+                    label = "Link berbagi TeraBox",
+                    placeholder = "Tempel link berbagi TeraBox di sini",
+                    historyScope = "terabox",
+                    historyTitle = "TeraBox"
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = ::pasteLink, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null); Text(" Tempel")
+                        Icon(Icons.Default.ContentPaste, contentDescription = null)
+                        Text(" Tempel")
                     }
-                    Button(onClick = ::openLink, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color.Black)) {
-                        if (loading) CircularProgressIndicator(Modifier.height(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, contentDescription = null)
-                        Text(if (loading) " Memuat" else " Buka WebView")
+                    Button(
+                        onClick = ::openLink,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color.Black)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Text(if (webViewVisible) " Muat ulang" else " Buka WebView")
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { if (canGoBack) webView.goBack() }, enabled = canGoBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = null); Text(" Kembali")
+                if (webViewVisible) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = {
+                            if (canGoBack && webView.canGoBack()) webView.goBack() else closeWebView()
+                        }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = null)
+                            Text(if (canGoBack) " Kembali" else " Tutup halaman")
+                        }
+                        Text(
+                            when {
+                                pageLoading -> "Memuat halaman…"
+                                pageReady -> "Halaman siap"
+                                else -> "Menunggu halaman"
+                            },
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
-                    Text(pageTitle, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
                 error?.let { Text(it, color = AccentRose, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        AndroidView(
-            factory = { webView },
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        )
+        if (webViewVisible) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))) {
+                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                if (pageLoading || !pageReady) {
+                    TeraBoxWebViewSkeleton()
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SlateElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Halaman WebView akan tampil setelah link TeraBox dibuka.", color = TextSecondary)
+            }
+        }
+        // Download progress is independent from the WebView page-loading skeleton.
         DownloadProgressCard()
-        Text("Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. NSiO tidak melewati verifikasi tersebut.", color = AccentEmerald, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. NSiO tidak melewati verifikasi tersebut.",
+            color = AccentEmerald,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun TeraBoxWebViewSkeleton() {
+    val transition = rememberInfiniteTransition(label = "terabox-skeleton")
+    val shimmerOffset by transition.animateFloat(
+        initialValue = -700f,
+        targetValue = 1400f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "terabox-shimmer"
+    )
+    val shimmer = Brush.linearGradient(
+        colors = listOf(
+            SlateElevated.copy(alpha = 0.65f),
+            Color(0xFF526579).copy(alpha = 0.55f),
+            SlateElevated.copy(alpha = 0.65f)
+        ),
+        start = Offset(shimmerOffset, 0f),
+        end = Offset(shimmerOffset + 420f, 420f)
+    )
+    Column(
+        modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.fillMaxWidth(0.58f).height(22.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)).background(shimmer))
+        Box(Modifier.fillMaxWidth(0.88f).height(16.dp).clip(RoundedCornerShape(6.dp)).background(shimmer))
+        Box(Modifier.fillMaxWidth(0.68f).height(16.dp).clip(RoundedCornerShape(6.dp)).background(shimmer))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(8.dp)).background(shimmer))
+            Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(8.dp)).background(shimmer))
+        }
     }
 }
