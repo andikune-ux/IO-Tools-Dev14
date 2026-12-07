@@ -319,6 +319,19 @@ object AppDownloadManager {
         DownloadService.update(context, next.title, next.statusMessage, if (next.indeterminate) null else percent)
     }
 
+    fun failBlobCapture(context: Context, fileName: String, message: String) {
+        val current = _downloadState.value
+        if (current.fileName != fileName || current.status != DownloadStatus.DOWNLOADING) return
+        _downloadState.value = current.copy(
+            isDownloading = false,
+            status = DownloadStatus.ERROR,
+            indeterminate = false,
+            statusMessage = "Gagal menerima file dari FastDL.",
+            errorMessage = message.take(500).ifBlank { "Transfer Blob dari FastDL gagal." }
+        )
+        DownloadService.finish(context)
+    }
+
     fun startDownload(
         context: Context,
         directUrl: String,
