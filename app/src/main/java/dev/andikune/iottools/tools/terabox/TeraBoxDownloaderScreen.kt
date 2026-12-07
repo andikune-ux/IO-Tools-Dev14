@@ -372,10 +372,19 @@ fun TeraBoxDownloaderScreen() {
             target.isFocusableInTouchMode = true
             target.webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                    val message = consoleMessage?.message().orEmpty()
-                    if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR && message.isNotBlank()) {
+                    val message = consoleMessage?.message()?.trim().orEmpty()
+                    val level = consoleMessage?.messageLevel()
+                    // Some sites emit styled console objects ("%c%o") as routine diagnostics.
+                    // They are not JavaScript exceptions and must not be shown as download errors.
+                    val isFormattedConsoleObject = message.contains("%c%o", ignoreCase = true) ||
+                        (message.contains("[object Object]", ignoreCase = true) &&
+                            !message.contains("Uncaught", ignoreCase = true))
+                    if (level == ConsoleMessage.MessageLevel.ERROR &&
+                        message.isNotBlank() && !isFormattedConsoleObject
+                    ) {
                         val host = runCatching { android.net.Uri.parse(target.url.orEmpty()).host }.getOrNull()
-                        error = "JavaScript ${host ?: "FastDL"}: ${message.take(260)}"
+                        val line = consoleMessage?.lineNumber()?.takeIf { it > 0 }?.let { " baris $it" }.orEmpty()
+                        error = "JavaScript ${host ?: "FastDL"}$line: ${message.take(260)}"
                     }
                     return true
                 }
@@ -432,8 +441,15 @@ fun TeraBoxDownloaderScreen() {
                 }
 
                 override fun onCloseWindow(window: WebView?) {
-                    if (window != null && window === activeWebView && webViews.size > 1) {
-                        closePopup()
+                    // FastDL can call window.close() after displaying its own failure page.
+                    // Auto-closing here hides the failure and exposes the original landing page,
+                    // making it look as if the downloader restarted. Keep the last page visible;
+                    // the user can leave it with the explicit Back/Close control.
+                    if (window != null && window === activeWebView) {
+                        pageLoading = false
+                        pageReady = true
+                        pageHint = "Halaman lanjutan mencoba menutup dirinya. Halaman dipertahankan agar hasil atau pesan kegagalan tetap terlihat."
+                        refreshBackState()
                     }
                 }
             }
