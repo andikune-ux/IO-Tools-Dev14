@@ -179,7 +179,7 @@ fun TeraBoxDownloaderScreen() {
                         else -> file.extension.ifBlank { "bin" }
                     }
                     val suggested = bridge.fileName.let { name ->
-                        if (name.substringAfterLast('.', "").isNotBlank()) name else "\${name}.\${extension}"
+                        if (name.substringAfterLast('.', "").isNotBlank()) name else "$name.$extension"
                     }
                     teraBoxDownloadStarted = true
                     for (stage in 0..2) if (stage !in completedStages) completedStages.add(stage)
@@ -279,6 +279,9 @@ fun TeraBoxDownloaderScreen() {
         webViews.drop(1).forEach { child ->
             webContainer.removeView(child)
             child.stopLoading()
+            child.setDownloadListener(null)
+            child.removeJavascriptInterface("NSIOBlobBridge")
+            blobBridges.remove(child)?.close()
             child.destroy()
         }
         while (webViews.size > 1) webViews.removeAt(webViews.lastIndex)
@@ -292,6 +295,9 @@ fun TeraBoxDownloaderScreen() {
         val closing = webViews.removeAt(webViews.lastIndex)
         webContainer.removeView(closing)
         closing.stopLoading()
+        closing.setDownloadListener(null)
+        closing.removeJavascriptInterface("NSIOBlobBridge")
+        blobBridges.remove(closing)?.close()
         closing.destroy()
         activeWebView = webViews.last()
         activeWebView.visibility = View.VISIBLE
