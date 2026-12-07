@@ -168,6 +168,18 @@ fun TeraBoxDownloaderScreen() {
 
     LaunchedEffect(blobMonitorVersion, webViewVisible) {
         while (webViewVisible) {
+            activeWebView.evaluateJavascript(
+                "String((document.body ? document.body.innerText : '') + ' ' + (window.__nsioBlobCaptureError || ''))"
+            ) { diagnostic ->
+                if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
+                    error = "FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi."
+                    pageHint = "Permintaan unduhan gagal di sisi FastDL; detail JavaScript sedang dicatat."
+                } else if (diagnostic.orEmpty().contains("Blob", true) &&
+                    diagnostic.orEmpty().contains("gagal", true)
+                ) {
+                    error = "FastDL Blob: ${diagnostic.take(260)}"
+                }
+            }
             blobBridges.values.toList().forEach { bridge ->
                 val file = bridge.completedFile
                 if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath)) {
@@ -481,10 +493,18 @@ fun TeraBoxDownloaderScreen() {
                     request: WebResourceRequest?,
                     response: android.webkit.WebResourceResponse?
                 ) {
-                    if (view === activeWebView && request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 400) {
-                        pageLoading = false
-                        pageReady = false
-                        error = "Halaman menolak permintaan (HTTP ${response?.statusCode}). Coba muat ulang atau selesaikan verifikasi jika diminta."
+                    val status = response?.statusCode ?: 0
+                    val host = request?.url?.host.orEmpty()
+                    if (status >= 400 && (
+                            host == "teradownloader.com" || host.endsWith(".teradownloader.com") ||
+                            host == "terafile.workers.dev" || host.endsWith(".terafile.workers.dev")
+                        )
+                    ) {
+                        error = "Permintaan FastDL gagal: HTTP $status dari $host."
+                        if (request?.isForMainFrame == true) {
+                            pageLoading = false
+                            pageReady = false
+                        }
                     }
                 }
             }
