@@ -639,7 +639,7 @@ object AppDownloadManager {
         val existingCapture = _downloadState.value
         val continuingCapture = preserveCaptureProgress &&
             existingCapture.status == DownloadStatus.DOWNLOADING &&
-            existingCapture.fileName == suggestedFileName
+            existingCapture.title.startsWith("TeraBox ·")
         if (!continuingCapture) cancelDownload()
         val downloadId = synchronized(downloadLock) {
             downloadSequence.incrementAndGet().also { activeDownloadId = it }
