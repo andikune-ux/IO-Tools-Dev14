@@ -353,7 +353,15 @@ fun TeraBoxDownloaderScreen() {
     DisposableEffect(webView) {
         fun configurePage(target: WebView) {
             TeraBoxResolver.configure(target)
-            val bridge = TeraBoxBlobBridge(context.applicationContext)
+            val bridge = TeraBoxBlobBridge(
+                context.applicationContext,
+                onBegin = { name, mime, total ->
+                    AppDownloadManager.beginBlobCapture(context.applicationContext, name, mime, total)
+                },
+                onProgress = { name, downloaded, total ->
+                    AppDownloadManager.updateBlobCaptureProgress(context.applicationContext, name, downloaded, total)
+                }
+            )
             blobBridges[target] = bridge
             target.addJavascriptInterface(bridge, "NSIOBlobBridge")
             target.isFocusable = true
