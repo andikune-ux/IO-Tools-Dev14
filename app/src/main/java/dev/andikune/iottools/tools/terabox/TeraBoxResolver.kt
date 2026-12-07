@@ -160,13 +160,13 @@ object TeraBoxResolver {
     fun configure(webView: WebView) {
         webView.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true
-            javaScriptCanOpenWindowsAutomatically = false; setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = true; setSupportMultipleWindows(true)
             allowFileAccess = false; allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, false)
+            setAcceptThirdPartyCookies(webView, true)
         }
         webView.isFocusable = false
         webView.isFocusableInTouchMode = false
