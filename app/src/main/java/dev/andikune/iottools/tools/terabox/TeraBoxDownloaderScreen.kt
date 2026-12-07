@@ -255,7 +255,7 @@ fun TeraBoxDownloaderScreen() {
                 if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
                     error = buildString {
                         append("FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi.")
-                        if (networkDetails.isNotBlank()) append("\\nDiagnostik jaringan:\\n").append(networkDetails)
+                        if (networkDetails.isNotBlank()) append("\nDiagnostik jaringan:\n").append(networkDetails)
                     }
                     pageHint = if (networkDetails.isNotBlank()) "FastDL gagal. Respons jaringan tercatat untuk menentukan penyebab." else "FastDL gagal; belum ada respons API yang dapat direkam."
                 } else if (diagnostic.orEmpty().contains("Blob", true) &&
