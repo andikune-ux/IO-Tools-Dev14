@@ -2,6 +2,8 @@ package dev.andikune.iottools.tools.terabox
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.view.View
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -9,24 +11,22 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.URLUtil
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,17 +71,64 @@ import dev.andikune.iottools.ui.theme.TextSecondary
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+private data class TeraBoxStage(val title: String, val detail: String)
+
+private val teraBoxStages = listOf(
+    TeraBoxStage("Website", "TeraDownloader"),
+    TeraBoxStage("Proses", "Membaca hasil link"),
+    TeraBoxStage("FastDL", "Menyiapkan file"),
+    TeraBoxStage("File", "Unduhan siap")
+)
+
 @Composable
 fun TeraBoxDownloaderScreen() {
     val context = LocalContext.current
     val webView = remember(context) { WebView(context) }
+    val webViews = remember(webView) { mutableStateListOf(webView) }
+    var activeWebView by remember(webView) { mutableStateOf(webView) }
+    val webContainer = remember(context, webView) {
+        FrameLayout(context).apply {
+            addView(webView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+    }
     var link by remember { mutableStateOf("") }
     var webViewVisible by remember { mutableStateOf(false) }
     var pageLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var pageReady by remember { mutableStateOf(false) }
     var loadGeneration by remember { mutableStateOf(0) }
+    var currentStage by remember { mutableStateOf(0) }
+    val completedStages = remember { mutableStateListOf<Int>() }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun updateStage(rawUrl: String?, finished: Boolean) {
+        val uri = runCatching { android.net.Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val detected = when {
+            host == "teradownloader.com" && path == "/id" -> 0
+            host == "teradownloader.com" && path.startsWith("/download") -> 1
+            host == "fastdl.teradownloader.com" -> 2
+            host == "play.terafile.workers.dev" -> 3
+            else -> return
+        }
+        for (stage in 0 until detected) {
+            if (stage !in completedStages) completedStages.add(stage)
+        }
+        currentStage = detected
+        if (finished && detected < 3 && detected !in completedStages) completedStages.add(detected)
+        if (detected == 3 && finished) {
+            // Reaching the file host is not itself proof that the download completed.
+            pageReady = true
+        }
+    }
+
+    fun refreshBackState() {
+        canGoBack = activeWebView.canGoBack() || webViews.size > 1
+    }
 
     fun pasteLink() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -88,7 +136,6 @@ fun TeraBoxDownloaderScreen() {
         if (pasted.isBlank()) {
             Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
         } else {
-            // This field is exclusively the user's TeraBox share link, never a resolver/current-page URL.
             link = pasted.trim()
             error = null
         }
@@ -104,17 +151,45 @@ fun TeraBoxDownloaderScreen() {
         pageReady = false
         pageLoading = true
         canGoBack = false
+        currentStage = 1
+        completedStages.clear()
+        completedStages.add(0)
         loadGeneration += 1
         saveToolLinkHistory(context, "terabox", link.trim(), "Halaman dibuka di WebView")
+        activeWebView = webView
+        webViews.drop(1).forEach { child ->
+            webContainer.removeView(child)
+            child.stopLoading()
+            child.destroy()
+        }
+        while (webViews.size > 1) webViews.removeAt(webViews.lastIndex)
+        webView.visibility = View.VISIBLE
         webView.loadUrl(TeraBoxResolver.buildResolverUrl(link.trim()))
     }
 
-    fun closeWebView() {
-        webView.stopLoading()
-        webViewVisible = false
-        pageLoading = false
-        pageReady = false
-        canGoBack = false
+    fun closePopup() {
+        if (webViews.size <= 1) return
+        val closing = webViews.removeAt(webViews.lastIndex)
+        webContainer.removeView(closing)
+        closing.stopLoading()
+        closing.destroy()
+        activeWebView = webViews.last()
+        activeWebView.visibility = View.VISIBLE
+        refreshBackState()
+    }
+
+    fun goBackOnePage() {
+        if (activeWebView.canGoBack()) {
+            activeWebView.goBack()
+        } else if (webViews.size > 1) {
+            closePopup()
+        } else {
+            webView.stopLoading()
+            webViewVisible = false
+            pageLoading = false
+            pageReady = false
+            canGoBack = false
+        }
     }
 
     LaunchedEffect(loadGeneration, pageLoading) {
@@ -128,106 +203,161 @@ fun TeraBoxDownloaderScreen() {
     }
 
     DisposableEffect(webView) {
-        TeraBoxResolver.configure(webView)
-        webView.isFocusable = true
-        webView.isFocusableInTouchMode = true
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (newProgress >= 100) {
-                    pageLoading = false
-                    pageReady = true
-                } else if (webViewVisible) {
+        fun configurePage(target: WebView) {
+            TeraBoxResolver.configure(target)
+            target.isFocusable = true
+            target.isFocusableInTouchMode = true
+            target.webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (view === activeWebView) {
+                        if (newProgress >= 100) {
+                            pageLoading = false
+                            pageReady = true
+                            updateStage(view?.url, true)
+                        } else if (webViewVisible) {
+                            pageLoading = true
+                            pageReady = false
+                        }
+                    }
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message?
+                ): Boolean {
+                    if (resultMsg == null || webViews.size >= 6) return false
+                    val parent = view ?: return false
+                    val popup = WebView(context)
+                    configurePage(popup)
+                    popup.visibility = View.VISIBLE
+                    webContainer.addView(
+                        popup,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    parent.visibility = View.GONE
+                    webViews.add(popup)
+                    activeWebView = popup
                     pageLoading = true
-                }
-            }
-        }
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                pageLoading = true
-                pageReady = false
-                canGoBack = view?.canGoBack() == true
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                canGoBack = view?.canGoBack() == true
-                // Do not display page title or URL: both may reveal resolver/domain details.
-                if (view?.progress == 100) {
-                    pageLoading = false
-                    pageReady = true
-                }
-            }
-
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val scheme = request?.url?.scheme?.lowercase(Locale.ROOT) ?: return false
-                // HTTP(S) redirects, including domain/subdomain changes, stay inside this WebView.
-                if (scheme == "https" || scheme == "http") return false
-                Toast.makeText(context, "Tautan eksternal diblokir demi keamanan.", Toast.LENGTH_SHORT).show()
-                return true
-            }
-
-            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, loadError: WebResourceError?) {
-                if (request?.isForMainFrame == true) {
-                    pageLoading = false
                     pageReady = false
-                    error = "Halaman gagal dimuat. Periksa koneksi lalu tekan Muat ulang."
+                    val transport = resultMsg.obj as? WebView.WebViewTransport ?: run {
+                        webContainer.removeView(popup)
+                        webViews.remove(popup)
+                        parent.visibility = View.VISIBLE
+                        activeWebView = parent
+                        popup.destroy()
+                        return false
+                    }
+                    transport.webView = popup
+                    resultMsg.sendToTarget()
+                    refreshBackState()
+                    return true
                 }
-            }
 
-            override fun onReceivedHttpError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                response: android.webkit.WebResourceResponse?
-            ) {
-                if (request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 400) {
-                    pageLoading = false
-                    pageReady = false
-                    error = "Halaman menolak permintaan (HTTP ${response?.statusCode}). Coba muat ulang atau selesaikan verifikasi jika diminta."
+                override fun onCloseWindow(window: WebView?) {
+                    if (window != null && window === activeWebView && webViews.size > 1) {
+                        closePopup()
+                    }
                 }
             }
-        }
-        webView.setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
-            if (!TeraBoxResolver.isSafeDirectUrl(url)) {
-                error = "Tautan unduhan tidak lolos validasi keamanan. File tidak diunduh."
-                return@DownloadListener
+            target.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (view === activeWebView) {
+                        pageLoading = true
+                        pageReady = false
+                    }
+                    updateStage(url, false)
+                    refreshBackState()
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    updateStage(url, true)
+                    if (view === activeWebView) {
+                        refreshBackState()
+                        if (view?.progress == 100) {
+                            pageLoading = false
+                            pageReady = true
+                        }
+                    }
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase(Locale.ROOT) ?: return false
+                    if (scheme == "https" || scheme == "http") return false
+                    Toast.makeText(context, "Tautan eksternal diblokir demi keamanan.", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, loadError: WebResourceError?) {
+                    if (view === activeWebView && request?.isForMainFrame == true) {
+                        pageLoading = false
+                        pageReady = false
+                        error = "Halaman gagal dimuat. Periksa koneksi lalu tekan Muat ulang."
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    response: android.webkit.WebResourceResponse?
+                ) {
+                    if (view === activeWebView && request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 400) {
+                        pageLoading = false
+                        pageReady = false
+                        error = "Halaman menolak permintaan (HTTP ${response?.statusCode}). Coba muat ulang atau selesaikan verifikasi jika diminta."
+                    }
+                }
             }
-            val name = URLUtil.guessFileName(url, disposition, mimeType).ifBlank { "terabox_file" }
-            val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-            val mime = mimeType?.takeIf { it.isNotBlank() } ?: when (extension) {
-                "mp4", "m4v" -> "video/mp4"
-                "webm" -> "video/webm"
-                "mkv" -> "video/x-matroska"
-                "mp3" -> "audio/mpeg"
-                "jpg", "jpeg" -> "image/jpeg"
-                "png" -> "image/png"
-                else -> "application/octet-stream"
-            }
-            AppDownloadManager.startDownload(
-                context = context,
-                directUrl = url,
-                suggestedFileName = name,
-                title = "TeraBox · $name",
-                mimeType = mime,
-                customHeaders = mapOf(
-                    "Referer" to (webView.url ?: "https://www.terabox.com/"),
-                    "User-Agent" to (userAgent?.takeIf { it.isNotBlank() } ?: webView.settings.userAgentString)
+            target.setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
+                if (!TeraBoxResolver.isSafeDirectUrl(url)) {
+                    error = "Tautan unduhan belum lolos validasi keamanan. File tidak diunduh."
+                    return@DownloadListener
+                }
+                val name = URLUtil.guessFileName(url, disposition, mimeType).ifBlank { "terabox_file" }
+                val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val mime = mimeType?.takeIf { it.isNotBlank() } ?: when (extension) {
+                    "mp4", "m4v" -> "video/mp4"
+                    "webm" -> "video/webm"
+                    "mkv" -> "video/x-matroska"
+                    "mp3" -> "audio/mpeg"
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "png" -> "image/png"
+                    else -> "application/octet-stream"
+                }
+                AppDownloadManager.startDownload(
+                    context = context,
+                    directUrl = url,
+                    suggestedFileName = name,
+                    title = "TeraBox · $name",
+                    mimeType = mime,
+                    customHeaders = mapOf(
+                        "Referer" to (view?.url ?: "https://fastdl.teradownloader.com/"),
+                        "User-Agent" to (userAgent?.takeIf { it.isNotBlank() } ?: target.settings.userAgentString)
+                    )
                 )
-            )
-            error = null
-        })
+                if (3 !in completedStages) completedStages.add(3)
+                currentStage = 3
+                pageLoading = false
+                error = null
+            })
+        }
+
+        configurePage(webView)
         onDispose {
-            webView.stopLoading()
-            webView.setDownloadListener(null)
-            webView.destroy()
+            webViews.toList().forEach { page ->
+                page.stopLoading()
+                page.setDownloadListener(null)
+                page.destroy()
+            }
+            webViews.clear()
         }
     }
 
-    BackHandler(enabled = webViewVisible) {
-        if (canGoBack && webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            closeWebView()
-        }
-    }
+    BackHandler(enabled = webViewVisible) { goBackOnePage() }
 
     Column(
         modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(12.dp),
@@ -235,7 +365,7 @@ fun TeraBoxDownloaderScreen() {
     ) {
         Text("TERABOX DOWNLOADER", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
         Text(
-            "Tempel tautan berbagi TeraBox. Alamat situs dan perpindahan domain tidak ditampilkan di antarmuka NSiO.",
+            "Tempel tautan berbagi TeraBox. Halaman lanjutan dan popup diproses di dalam IO Tools tanpa menampilkan tab browser.",
             color = TextSecondary,
             style = MaterialTheme.typography.bodySmall
         )
@@ -265,20 +395,23 @@ fun TeraBoxDownloaderScreen() {
                     }
                 }
                 if (webViewVisible) {
+                    TeraBoxStageIndicator(
+                        currentStage = currentStage,
+                        completedStages = completedStages.toSet(),
+                        loading = pageLoading
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(onClick = {
-                            if (canGoBack && webView.canGoBack()) webView.goBack() else closeWebView()
-                        }) {
+                        OutlinedButton(onClick = ::goBackOnePage) {
                             Icon(Icons.Default.ArrowBack, contentDescription = null)
-                            Text(if (canGoBack) " Kembali" else " Tutup halaman")
+                            Text(if (webViews.size > 1 || activeWebView.canGoBack()) " Kembali" else " Tutup halaman")
                         }
                         Text(
                             when {
-                                pageLoading -> "Memuat halaman…"
-                                pageReady -> "Halaman siap"
+                                pageLoading -> "Membaca halaman tujuan…"
+                                pageReady -> "Halaman terbaca"
                                 else -> "Menunggu halaman"
                             },
                             color = TextSecondary,
@@ -291,7 +424,7 @@ fun TeraBoxDownloaderScreen() {
         }
         if (webViewVisible) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))) {
-                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { webContainer }, modifier = Modifier.fillMaxSize())
                 if (pageLoading) {
                     TeraBoxWebViewSkeleton()
                 } else if (!pageReady && error != null) {
@@ -311,10 +444,9 @@ fun TeraBoxDownloaderScreen() {
                 Text("Halaman WebView akan tampil setelah link TeraBox dibuka.", color = TextSecondary)
             }
         }
-        // Download progress is independent from the WebView page-loading skeleton.
         DownloadProgressCard()
         Text(
-            "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. NSiO tidak melewati verifikasi tersebut.",
+            "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. IO Tools tidak melewati verifikasi tersebut.",
             color = AccentEmerald,
             style = MaterialTheme.typography.bodySmall
         )
@@ -322,14 +454,85 @@ fun TeraBoxDownloaderScreen() {
 }
 
 @Composable
+private fun TeraBoxStageIndicator(
+    currentStage: Int,
+    completedStages: Set<Int>,
+    loading: Boolean
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            teraBoxStages.forEachIndexed { index, stage ->
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        index in completedStages -> AccentEmerald
+                                        index == currentStage -> AccentCyan
+                                        else -> TextSecondary.copy(alpha = 0.35f)
+                                    }
+                                )
+                        )
+                        if (index < teraBoxStages.lastIndex) {
+                            Spacer(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 3.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (index in completedStages) AccentEmerald
+                                        else TextSecondary.copy(alpha = 0.25f)
+                                    )
+                            )
+                        }
+                    }
+                    Text(
+                        stage.title,
+                        color = if (index == currentStage) AccentCyan else TextPrimary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        when {
+                            index in completedStages -> "Selesai"
+                            index == currentStage && loading -> "Membaca"
+                            index == currentStage -> "Aktif"
+                            else -> "Menunggu"
+                        },
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
+        Text(
+            if (loading) "Mendeteksi halaman tujuan dan perpindahan internal…"
+            else teraBoxStages.getOrNull(currentStage)?.detail ?: "Menunggu proses",
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
 private fun TeraBoxWebViewSkeleton() {
-    val transition = rememberInfiniteTransition(label = "terabox-skeleton")
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "terabox-skeleton")
     val shimmerOffset by transition.animateFloat(
         initialValue = -700f,
         targetValue = 1400f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 1_250,
+                easing = androidx.compose.animation.core.LinearEasing
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
         ),
         label = "terabox-shimmer"
     )
