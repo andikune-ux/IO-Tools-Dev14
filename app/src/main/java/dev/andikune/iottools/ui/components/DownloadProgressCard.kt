@@ -1,11 +1,17 @@
 package dev.andikune.iottools.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.util.Size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,12 +21,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import dev.andikune.iottools.tools.common.AppDownloadManager
 import dev.andikune.iottools.tools.common.DownloadStatus
 import dev.andikune.iottools.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DownloadProgressCard(
@@ -217,7 +231,73 @@ fun DownloadProgressCard(
                     val downloadedUri = downloadState.downloadedUri
                     val downloadedFile = downloadState.downloadedFile
                     val displayName = downloadState.downloadedName.ifEmpty { downloadedFile?.name ?: downloadState.fileName }
+                    val extension = displayName.substringAfterLast('.', "").lowercase()
+                    val isImage = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+                    val isVideo = extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "flv")
+                    val fileMime = when (extension) {
+                        "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"
+                        "gif" -> "image/gif"; "bmp" -> "image/bmp"
+                        "mp4", "m4v" -> "video/mp4"; "mov" -> "video/quicktime"
+                        "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "avi" -> "video/x-msvideo"
+                        else -> "application/octet-stream"
+                    }
+                    var thumbnail by remember(downloadedUri, displayName) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(downloadedUri, displayName) {
+                        thumbnail = withContext(Dispatchers.IO) {
+                            runCatching {
+                                if (downloadedUri == null) null
+                                else if (Build.VERSION.SDK_INT >= 29) {
+                                    context.contentResolver.loadThumbnail(downloadedUri, Size(256, 256), null)
+                                } else if (isImage) {
+                                    context.contentResolver.openInputStream(downloadedUri)?.use { BitmapFactory.decodeStream(it) }
+                                } else if (isVideo) {
+                                    MediaMetadataRetriever().run {
+                                        try {
+                                            setDataSource(context, downloadedUri)
+                                            getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                        } finally { release() }
+                                    }
+                                } else null
+                            }.getOrNull()
+                        }
+                    }
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (thumbnail != null) {
+                                Image(
+                                    bitmap = thumbnail!!.asImageBitmap(),
+                                    contentDescription = "Thumbnail $displayName",
+                                    modifier = Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(SlateCanvas),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isImage) Icons.Default.Image else Icons.Default.VideoFile,
+                                        contentDescription = null,
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(displayName, color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                Text(
+                                    if (isImage) "Foto berhasil diunduh" else if (isVideo) "Video berhasil diunduh" else "File berhasil diunduh",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(downloadState.bytesDownloadedFormatted, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = AccentEmerald.copy(alpha = 0.12f),
@@ -248,7 +328,7 @@ fun DownloadProgressCard(
                                 Button(
                                     onClick = {
                                         if (downloadedUri != null) {
-                                            AppDownloadManager.playDownloadedVideo(context, downloadedUri)
+                                            AppDownloadManager.playDownloadedVideo(context, downloadedUri, fileMime)
                                         } else if (downloadedFile != null) {
                                             AppDownloadManager.playDownloadedVideo(context, downloadedFile)
                                         }
@@ -260,15 +340,19 @@ fun DownloadProgressCard(
                                         contentColor = SlateCanvas
                                     )
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        if (isImage) Icons.Default.Visibility else Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("PUTAR FILE", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(if (isImage) "PREVIEW FOTO" else "PUTAR VIDEO", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
 
                                 OutlinedButton(
                                     onClick = {
                                         if (downloadedUri != null) {
-                                            AppDownloadManager.shareDownloadedVideo(context, downloadedUri)
+                                            AppDownloadManager.shareDownloadedVideo(context, downloadedUri, fileMime)
                                         } else if (downloadedFile != null) {
                                             AppDownloadManager.shareDownloadedVideo(context, downloadedFile)
                                         }
