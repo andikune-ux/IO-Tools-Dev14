@@ -520,6 +520,8 @@ private fun TeraBoxStageIndicator(
                                 .clip(CircleShape)
                                 .background(
                                     when {
+                                        index == currentStage && index in completedStages &&
+                                            completedStages.maxOrNull() == currentStage && !loading -> AccentEmerald
                                         index == currentStage -> AccentCyan
                                         index in completedStages -> AccentEmerald
                                         else -> TextSecondary.copy(alpha = 0.35f)
@@ -548,6 +550,8 @@ private fun TeraBoxStageIndicator(
                     Text(
                         when {
                             index == currentStage && loading -> "Membaca"
+                            index == currentStage && index in completedStages &&
+                                completedStages.maxOrNull() == currentStage -> "Selesai"
                             index == currentStage && index in completedStages -> "Dibuka lagi"
                             index == currentStage -> "Aktif"
                             index in completedStages -> "Selesai"
