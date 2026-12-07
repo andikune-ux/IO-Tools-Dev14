@@ -76,6 +76,77 @@ import kotlinx.coroutines.delay
 
 private data class TeraBoxStage(val title: String, val detail: String)
 
+
+private const val TERABOX_NETWORK_DIAGNOSTICS_HOOK = """
+(function() {
+  if (window.__nsioNetworkHookInstalled) return;
+  window.__nsioNetworkHookInstalled = true;
+  function url(raw) {
+    try { const u = new URL(String(raw), location.href); return u.origin + u.pathname; }
+    catch (_) { return String(raw || '').split(/[?#]/)[0].slice(0,220); }
+  }
+  function watch(raw) {
+    try {
+      const h = new URL(String(raw), location.href).hostname.toLowerCase();
+      return h === 'teradownloader.com' || h.endsWith('.teradownloader.com') || h === 'terafile.workers.dev' || h.endsWith('.terafile.workers.dev');
+    } catch (_) { return false; }
+  }
+  function report(kind, method, raw, status, detail) {
+    try {
+      const safe = String(detail || '').replace(/(Bearer\s+)[A-Za-z0-9._~-]+/gi, '$1[redacted]').replace(/([\w-]*(?:token|key|password|cookie)[\w-]*\s*[:=]\s*)[^,;\s]+/gi, '$1[redacted]').slice(0,420);
+      if (window.NSIOBlobBridge && window.NSIOBlobBridge.recordNetworkDiagnostic)
+        window.NSIOBlobBridge.recordNetworkDiagnostic(kind, method, url(raw), String(status), safe);
+    } catch (_) {}
+  }
+  function errorText(body) {
+    const t = String(body || '').slice(0,1800);
+    return /(error|failed|failure|denied|invalid|expired|blocked|captcha|not found|unauthorized|forbidden|exception|success\s*[:=]\s*false)/i.test(t) ? t.replace(/\s+/g,' ').slice(0,420) : '';
+  }
+  if (window.fetch) {
+    const original = window.fetch;
+    window.fetch = function(input, init) {
+      const raw = typeof input === 'string' ? input : (input && input.url) || '';
+      const method = (init && init.method) || (input && input.method) || 'GET';
+      const relevant = watch(raw);
+      let request;
+      try { request = original.apply(this, arguments); }
+      catch (e) { if (relevant) report('fetch-throw',method,raw,'network',e && e.message); throw e; }
+      if (!relevant) return request;
+      return request.then(response => {
+        if (!response.ok) report('fetch-http',method,raw,response.status,response.statusText);
+        try { response.clone().text().then(body => { const e=errorText(body); if(e) report('fetch-body',method,raw,response.status,e); }).catch(()=>{}); } catch (_) {}
+        return response;
+      }, e => { report('fetch-network',method,raw,'network',e && e.message); throw e; });
+    };
+  }
+  if (window.XMLHttpRequest) {
+    const p=XMLHttpRequest.prototype, open=p.open, send=p.send;
+    p.open=function(method,raw){ this.__nsioMethod=method||'GET'; this.__nsioUrl=String(raw||''); this.__nsioWatch=watch(this.__nsioUrl); return open.apply(this,arguments); };
+    p.send=function(){
+      if(this.__nsioWatch && !this.__nsioObserved){
+        this.__nsioObserved=true;
+        this.addEventListener('loadend',function(){
+          try {
+            const status=this.status||0;
+            if(status>=400){
+              let body=this.statusText||'';
+              try { if(typeof this.responseText==='string') body+=' '+this.responseText.slice(0,1600); } catch(_){}
+              report('xhr-http',this.__nsioMethod,this.__nsioUrl,status,errorText(body)||body);
+            } else {
+              let body=''; try { if(typeof this.responseText==='string') body=this.responseText; } catch(_){}
+              const e=errorText(body); if(e) report('xhr-body',this.__nsioMethod,this.__nsioUrl,status,e);
+            }
+            if(status===0) report('xhr-network',this.__nsioMethod,this.__nsioUrl,'network','Permintaan berakhir tanpa respons HTTP.');
+          } catch(_){}
+        });
+      }
+      try { return send.apply(this,arguments); }
+      catch(e){ if(this.__nsioWatch) report('xhr-send',this.__nsioMethod,this.__nsioUrl,'network',e&&e.message); throw e; }
+    };
+  }
+})();
+""";
+
 private const val TERABOX_BLOB_CAPTURE_HOOK = """
 (function() {
   if (window.__nsioBlobHookInstalled) return 'already-installed';
@@ -180,9 +251,13 @@ fun TeraBoxDownloaderScreen() {
             activeWebView.evaluateJavascript(
                 "String((document.body ? document.body.innerText : '') + ' ' + (window.__nsioBlobCaptureError || ''))"
             ) { diagnostic ->
+                val networkDetails = blobBridges[activeWebView]?.networkDiagnosticSnapshot().orEmpty()
                 if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
-                    error = "FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi."
-                    pageHint = "Permintaan unduhan gagal di sisi FastDL; detail JavaScript sedang dicatat."
+                    error = buildString {
+                        append("FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi.")
+                        if (networkDetails.isNotBlank()) append("\\nDiagnostik jaringan:\\n").append(networkDetails)
+                    }
+                    pageHint = if (networkDetails.isNotBlank()) "FastDL gagal. Respons jaringan tercatat untuk menentukan penyebab." else "FastDL gagal; belum ada respons API yang dapat direkam."
                 } else if (diagnostic.orEmpty().contains("Blob", true) &&
                     diagnostic.orEmpty().contains("gagal", true)
                 ) {
@@ -462,6 +537,7 @@ fun TeraBoxDownloaderScreen() {
             }
             target.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
                     if (view === activeWebView) {
                         pageLoading = true
                         pageReady = false
@@ -471,6 +547,7 @@ fun TeraBoxDownloaderScreen() {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
                     view?.evaluateJavascript(TERABOX_BLOB_CAPTURE_HOOK, null)
                     view?.evaluateJavascript("(document.body ? document.body.innerText : '').slice(0, 5000)") { rawText ->
                         if (rawText.orEmpty().contains("An error occurred during download", true)) {
