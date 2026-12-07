@@ -103,6 +103,7 @@ fun TeraBoxDownloaderScreen() {
     var loadGeneration by remember { mutableStateOf(0) }
     var currentStage by remember { mutableStateOf(0) }
     val completedStages = remember { mutableStateListOf<Int>() }
+    var pageHint by remember { mutableStateOf("Menunggu website dibuka.") }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun updateStage(rawUrl: String?, finished: Boolean) {
@@ -113,17 +114,24 @@ fun TeraBoxDownloaderScreen() {
             host == "teradownloader.com" && path == "/id" -> 0
             host == "teradownloader.com" && path.startsWith("/download") -> 1
             host == "fastdl.teradownloader.com" -> 2
-            host == "play.terafile.workers.dev" -> 3
-            else -> return
+            else -> {
+                if (host == "play.terafile.workers.dev") {
+                    pageHint = "Server sedang menyiapkan sumber file. Menunggu tombol unduhan akhir."
+                } else if (host.isNotBlank()) {
+                    pageHint = "Membaca halaman perantara di dalam WebView."
+                }
+                return
+            }
         }
+        // A stage is only marked passed after navigation reaches the next known stage.
         for (stage in 0 until detected) {
             if (stage !in completedStages) completedStages.add(stage)
         }
         currentStage = detected
-        if (finished && detected < 3 && detected !in completedStages) completedStages.add(detected)
-        if (detected == 3 && finished) {
-            // Reaching the file host is not itself proof that the download completed.
-            pageReady = true
+        pageHint = when (detected) {
+            0 -> "Website TeraDownloader terbuka. Tautan akan diisikan ke kolom website."
+            1 -> "TeraDownloader sedang memproses tautan dan menyiapkan hasil."
+            else -> "FastDL aktif. Tekan Start Download, tunggu, lalu tekan Download Now."
         }
     }
 
@@ -152,9 +160,9 @@ fun TeraBoxDownloaderScreen() {
         pageReady = false
         pageLoading = true
         canGoBack = false
-        currentStage = 1
+        currentStage = 0
         completedStages.clear()
-        completedStages.add(0)
+        pageHint = "Membuka website TeraDownloader…"
         loadGeneration += 1
         saveToolLinkHistory(context, "terabox", link.trim(), "Halaman dibuka di WebView")
         activeWebView = webView
@@ -165,7 +173,8 @@ fun TeraBoxDownloaderScreen() {
         }
         while (webViews.size > 1) webViews.removeAt(webViews.lastIndex)
         webView.visibility = View.VISIBLE
-        webView.loadUrl(TeraBoxResolver.buildResolverUrl(link.trim()))
+        // Begin at the same landing page used in the user's Chrome flow.
+        webView.loadUrl("https://teradownloader.com/id")
     }
 
     fun closePopup() {
@@ -176,6 +185,7 @@ fun TeraBoxDownloaderScreen() {
         closing.destroy()
         activeWebView = webViews.last()
         activeWebView.visibility = View.VISIBLE
+        updateStage(activeWebView.url, true)
         refreshBackState()
     }
 
@@ -233,6 +243,7 @@ fun TeraBoxDownloaderScreen() {
                     val popup = WebView(context)
                     configurePage(popup)
                     popup.visibility = View.VISIBLE
+                    pageHint = "Membuka halaman lanjutan di dalam WebView…"
                     webContainer.addView(
                         popup,
                         FrameLayout.LayoutParams(
@@ -277,6 +288,33 @@ fun TeraBoxDownloaderScreen() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     updateStage(url, true)
+                    if (view === webView && url?.let { runCatching { android.net.Uri.parse(it).path == "/id" }.getOrDefault(false) } == true) {
+                        val encodedLink = org.json.JSONObject.quote(link.trim())
+                        val fillScript = """
+                            (function() {
+                              const fields = Array.from(document.querySelectorAll('input,textarea'))
+                                .filter(el => !el.disabled && el.type !== 'hidden' && el.type !== 'submit' &&
+                                  el.type !== 'button' && el.getClientRects().length);
+                              const field = fields.find(el => /terabox|link|url|paste|tautan/i.test(
+                                [el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' ')
+                              )) || fields.find(el => el.tagName === 'TEXTAREA' || el.type === 'url' || el.type === 'text');
+                              if (!field) return 'not-found';
+                              const proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                              const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                              if (setter) setter.call(field, $encodedLink); else field.value = $encodedLink;
+                              field.dispatchEvent(new Event('input', { bubbles: true }));
+                              field.dispatchEvent(new Event('change', { bubbles: true }));
+                              return 'filled';
+                            })();
+                        """.trimIndent()
+                        view?.evaluateJavascript(fillScript) { result ->
+                            pageHint = if (result?.contains("filled") == true) {
+                                "Tautan sudah diisikan. Tekan tombol proses pada website untuk melanjutkan."
+                            } else {
+                                "Website terbuka. Masukkan tautan TeraBox pada kolom website, lalu mulai proses."
+                            }
+                        }
+                    }
                     if (view === activeWebView) {
                         refreshBackState()
                         if (view?.progress == 100) {
@@ -288,7 +326,7 @@ fun TeraBoxDownloaderScreen() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val scheme = request?.url?.scheme?.lowercase(Locale.ROOT) ?: return false
-                    if (scheme == "https" || scheme == "http") return false
+                    if (scheme == "https" || scheme == "http" || scheme == "about" || scheme == "javascript") return false
                     Toast.makeText(context, "Tautan eksternal diblokir demi keamanan.", Toast.LENGTH_SHORT).show()
                     return true
                 }
@@ -340,8 +378,12 @@ fun TeraBoxDownloaderScreen() {
                         "User-Agent" to (userAgent?.takeIf { it.isNotBlank() } ?: target.settings.userAgentString)
                     )
                 )
+                for (stage in 0..2) {
+                    if (stage !in completedStages) completedStages.add(stage)
+                }
                 if (3 !in completedStages) completedStages.add(3)
                 currentStage = 3
+                pageHint = "File berhasil diteruskan ke pengelola download IO Tools."
                 pageLoading = false
                 error = null
             })
@@ -401,13 +443,14 @@ fun TeraBoxDownloaderScreen() {
                         completedStages = completedStages.toSet(),
                         loading = pageLoading
                     )
+                    Text(pageHint, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(onClick = ::goBackOnePage) {
                             Icon(Icons.Default.ArrowBack, contentDescription = null)
-                            Text(if (webViews.size > 1 || activeWebView.canGoBack()) " Kembali" else " Tutup halaman")
+                            Text(if (canGoBack) " Kembali" else " Tutup halaman")
                         }
                         Text(
                             when {
