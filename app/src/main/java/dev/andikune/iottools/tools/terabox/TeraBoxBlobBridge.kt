@@ -119,6 +119,26 @@ internal class TeraBoxBlobBridge(
         writingFile = null
     }
 
+    private val networkDiagnostics = ArrayDeque<String>()
+
+    @Synchronized
+    @JavascriptInterface
+    fun recordNetworkDiagnostic(kind: String?, method: String?, safeUrl: String?, status: String?, detail: String?) {
+        val cleanUrl = safeUrl.orEmpty().take(220).replace(Regex("[?#].*$"), "")
+        val cleanDetail = detail.orEmpty().take(420)
+            .replace(Regex("(?i)(authorization|cookie|set-cookie|token|access_token|refresh_token|password|passwd|api[_-]?key)(\\s*[:=]\\s*)[^,;\\s]+"), "$1$2[redacted]")
+            .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~-]+"), "Bearer [redacted]")
+        val suffix = if (cleanDetail.isBlank()) "" else " · " + cleanDetail
+        val line = "[" + kind.orEmpty().take(24) + "] " + method.orEmpty().take(12) + " " + cleanUrl + " · HTTP " + status.orEmpty().take(8) + suffix
+        synchronized(networkDiagnostics) {
+            if (networkDiagnostics.size >= 12) networkDiagnostics.removeFirst()
+            networkDiagnostics.addLast(line.take(700))
+        }
+    }
+
+    @Synchronized
+    fun networkDiagnosticSnapshot(): String = synchronized(networkDiagnostics) { networkDiagnostics.joinToString("\\n") }
+
     @Synchronized
     fun close() {
         runCatching { output?.close() }
