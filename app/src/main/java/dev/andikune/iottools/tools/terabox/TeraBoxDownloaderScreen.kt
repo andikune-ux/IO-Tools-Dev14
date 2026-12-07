@@ -108,11 +108,12 @@ fun TeraBoxDownloaderScreen() {
 
     fun updateStage(rawUrl: String?, finished: Boolean) {
         val uri = runCatching { android.net.Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return
-        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.").orEmpty()
         val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val normalizedPath = path.trimEnd('/').ifBlank { "/" }
         val detected = when {
-            host == "teradownloader.com" && path == "/id" -> 0
-            host == "teradownloader.com" && path.startsWith("/download") -> 1
+            host == "teradownloader.com" && normalizedPath == "/id" -> 0
+            host == "teradownloader.com" && normalizedPath.startsWith("/download") -> 1
             host == "fastdl.teradownloader.com" -> 2
             else -> {
                 if (host == "play.terafile.workers.dev") {
@@ -289,7 +290,7 @@ fun TeraBoxDownloaderScreen() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (view === activeWebView) updateStage(url, true)
                     if (view === activeWebView && view === webView &&
-                        url?.let { runCatching { android.net.Uri.parse(it).path == "/id" }.getOrDefault(false) } == true
+                        url?.let { runCatching { android.net.Uri.parse(it).path.orEmpty().trimEnd('/') == "/id" }.getOrDefault(false) } == true
                     ) {
                         val encodedLink = org.json.JSONObject.quote(link.trim())
                         val fillScript = """
