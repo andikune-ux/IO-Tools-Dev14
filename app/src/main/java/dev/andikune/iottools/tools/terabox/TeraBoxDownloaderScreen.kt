@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -74,6 +76,59 @@ import kotlinx.coroutines.delay
 
 private data class TeraBoxStage(val title: String, val detail: String)
 
+private const val TERABOX_BLOB_CAPTURE_HOOK = """
+(function() {
+  if (window.__nsioBlobHookInstalled) return 'already-installed';
+  window.__nsioBlobHookInstalled = true;
+  window.__nsioBlobCaptureStarted = false;
+  async function captureBlob(blob, blobUrl) {
+    if (window.__nsioBlobCaptureStarted || !blob || !(blob instanceof Blob) || blob.size <= 0) return;
+    window.__nsioBlobCaptureStarted = true;
+    try {
+      const anchor = Array.from(document.querySelectorAll('a[href^="blob:"]')).find(a => !blobUrl || a.href === blobUrl);
+      const queryName = new URL(window.location.href).searchParams.get('filename');
+      const visibleName = (document.body ? document.body.innerText : '').match(/[A-Za-z0-9 _.-]+\.(?:mp4|mkv|webm|mov|mp3|m4a|jpg|jpeg|png|webp|gif|pdf)/i);
+      const name = (anchor && anchor.getAttribute('download')) || queryName || (visibleName && visibleName[0]) || document.title || 'terabox_file';
+      if (!window.NSIOBlobBridge || !window.NSIOBlobBridge.begin(name, blob.type || 'application/octet-stream', String(blob.size))) throw new Error('Jembatan penyimpanan Blob gagal dimulai.');
+      const reader = blob.stream().getReader();
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        const bytes = part.value;
+        for (let offset = 0; offset < bytes.length; offset += 48 * 1024) {
+          const slice = bytes.subarray(offset, Math.min(offset + 48 * 1024, bytes.length));
+          let binary = '';
+          for (let i = 0; i < slice.length; i += 0x8000) binary += String.fromCharCode.apply(null, slice.subarray(i, Math.min(i + 0x8000, slice.length)));
+          if (!window.NSIOBlobBridge.append(btoa(binary))) throw new Error('Transfer potongan Blob gagal.');
+        }
+      }
+      if (!window.NSIOBlobBridge.finish()) throw new Error('File Blob tidak berhasil diselesaikan.');
+      window.__nsioBlobCaptureDone = true;
+    } catch (e) {
+      window.__nsioBlobCaptureError = String(e && e.message || e);
+      try { window.NSIOBlobBridge && window.NSIOBlobBridge.fail(window.__nsioBlobCaptureError); } catch (_) {}
+      window.__nsioBlobCaptureStarted = false;
+    }
+  }
+  const originalCreateObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = function(object) {
+    const result = originalCreateObjectURL(object);
+    if (object instanceof Blob && object.size > 0) setTimeout(() => captureBlob(object, result), 50);
+    return result;
+  };
+  document.addEventListener('click', function(event) {
+    const anchor = event.target && event.target.closest ? event.target.closest('a[href^="blob:"]') : null;
+    if (anchor) setTimeout(() => {
+      if (!window.__nsioBlobCaptureStarted) fetch(anchor.href).then(r => {
+        if (!r.ok) throw new Error('Blob link gagal dibaca: HTTP ' + r.status);
+        return r.blob();
+      }).then(blob => captureBlob(blob, anchor.href)).catch(e => window.__nsioBlobCaptureError = String(e && e.message || e));
+    }, 50);
+  }, true);
+  return 'installed';
+})();
+"""
+
 private val teraBoxStages = listOf(
     TeraBoxStage("Website", "TeraDownloader"),
     TeraBoxStage("Proses", "Membaca hasil link"),
@@ -84,7 +139,12 @@ private val teraBoxStages = listOf(
 @Composable
 fun TeraBoxDownloaderScreen() {
     val context = LocalContext.current
+    val downloadState by AppDownloadManager.downloadState.collectAsState()
     val webView = remember(context) { WebView(context) }
+    val blobBridges = remember(webView) { mutableMapOf<WebView, TeraBoxBlobBridge>() }
+    val handledBlobFiles = remember(webView) { mutableSetOf<String>() }
+    var blobMonitorVersion by remember { mutableStateOf(0) }
+    var teraBoxDownloadStarted by remember { mutableStateOf(false) }
     val webViews = remember(webView) { mutableStateListOf(webView) }
     var activeWebView by remember(webView) { mutableStateOf(webView) }
     val webContainer = remember(context, webView) {
@@ -105,6 +165,53 @@ fun TeraBoxDownloaderScreen() {
     val completedStages = remember { mutableStateListOf<Int>() }
     var pageHint by remember { mutableStateOf("Menunggu website dibuka.") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(blobMonitorVersion, webViewVisible) {
+        while (webViewVisible) {
+            blobBridges.values.toList().forEach { bridge ->
+                val file = bridge.completedFile
+                if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath)) {
+                    val mime = bridge.mimeType.substringBefore(';').lowercase(Locale.ROOT)
+                    val extension = when (mime) {
+                        "video/mp4" -> "mp4"; "video/webm" -> "webm"; "video/quicktime" -> "mov"
+                        "video/x-matroska" -> "mkv"; "image/jpeg" -> "jpg"; "image/png" -> "png"
+                        "image/webp" -> "webp"; "image/gif" -> "gif"; "audio/mpeg" -> "mp3"
+                        else -> file.extension.ifBlank { "bin" }
+                    }
+                    val suggested = bridge.fileName.let { name ->
+                        if (name.substringAfterLast('.', "").isNotBlank()) name else "\${name}.\${extension}"
+                    }
+                    teraBoxDownloadStarted = true
+                    for (stage in 0..2) if (stage !in completedStages) completedStages.add(stage)
+                    currentStage = 3
+                    pageHint = "File Blob berhasil diterima. Menyimpan ke Download/IO-Tools…"
+                    AppDownloadManager.startDownloadFromFile(
+                        context = context, sourceFile = file, suggestedFileName = suggested,
+                        title = "TeraBox · $suggested", mimeType = mime
+                    )
+                }
+            }
+            delay(400L)
+        }
+    }
+
+    LaunchedEffect(downloadState.status, downloadState.downloadedUri, downloadState.errorMessage, teraBoxDownloadStarted) {
+        if (teraBoxDownloadStarted) {
+            when (downloadState.status) {
+                dev.andikune.iottools.tools.common.DownloadStatus.COMPLETED -> {
+                    if (3 !in completedStages) completedStages.add(3)
+                    currentStage = 3
+                    pageHint = "File berhasil disimpan di Download/IO-Tools."
+                    error = null
+                }
+                dev.andikune.iottools.tools.common.DownloadStatus.ERROR -> {
+                    pageHint = "File diterima, tetapi penyimpanan gagal."
+                    error = downloadState.errorMessage ?: downloadState.statusMessage
+                }
+                else -> Unit
+            }
+        }
+    }
 
     fun updateStage(rawUrl: String?, finished: Boolean) {
         val uri = runCatching { android.net.Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return
@@ -157,6 +264,8 @@ fun TeraBoxDownloaderScreen() {
             return
         }
         error = null
+        teraBoxDownloadStarted = false
+        handledBlobFiles.clear()
         webViewVisible = true
         pageReady = false
         pageLoading = true
@@ -217,9 +326,21 @@ fun TeraBoxDownloaderScreen() {
     DisposableEffect(webView) {
         fun configurePage(target: WebView) {
             TeraBoxResolver.configure(target)
+            val bridge = TeraBoxBlobBridge(context.applicationContext)
+            blobBridges[target] = bridge
+            target.addJavascriptInterface(bridge, "NSIOBlobBridge")
             target.isFocusable = true
             target.isFocusableInTouchMode = true
             target.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    val message = consoleMessage?.message().orEmpty()
+                    if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR && message.isNotBlank()) {
+                        val host = runCatching { android.net.Uri.parse(target.url.orEmpty()).host }.getOrNull()
+                        error = "JavaScript ${host ?: "FastDL"}: ${message.take(260)}"
+                    }
+                    return true
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     if (view === activeWebView) {
                         if (newProgress >= 100) {
@@ -288,6 +409,13 @@ fun TeraBoxDownloaderScreen() {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    view?.evaluateJavascript(TERABOX_BLOB_CAPTURE_HOOK, null)
+                    view?.evaluateJavascript("(document.body ? document.body.innerText : '').slice(0, 5000)") { rawText ->
+                        if (rawText.orEmpty().contains("An error occurred during download", true)) {
+                            error = "FastDL menampilkan error saat menyiapkan unduhan. File belum diterima aplikasi; periksa pesan JavaScript dan jaringan."
+                            pageHint = "FastDL gagal sebelum file diteruskan ke pengelola unduhan."
+                        }
+                    }
                     if (view === activeWebView) updateStage(url, true)
                     if (view === activeWebView && view === webView &&
                         url?.let { runCatching { android.net.Uri.parse(it).path.orEmpty().trimEnd('/') == "/id" }.getOrDefault(false) } == true
@@ -356,7 +484,9 @@ fun TeraBoxDownloaderScreen() {
             }
             target.setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
                 if (!TeraBoxResolver.isSafeDirectUrl(url)) {
-                    error = "Tautan unduhan belum lolos validasi keamanan. File tidak diunduh."
+                    val scheme = runCatching { android.net.Uri.parse(url).scheme }.getOrNull() ?: "unknown"
+                    error = "Permintaan unduhan terdeteksi, tetapi URL $scheme belum termasuk sumber media HTTPS yang diizinkan. Tidak ada file yang diunduh."
+                    pageHint = "FastDL meminta unduhan melalui URL yang belum lolos validasi."
                     return@DownloadListener
                 }
                 val name = URLUtil.guessFileName(url, disposition, mimeType).ifBlank { "terabox_file" }
@@ -381,12 +511,13 @@ fun TeraBoxDownloaderScreen() {
                         "User-Agent" to (userAgent?.takeIf { it.isNotBlank() } ?: target.settings.userAgentString)
                     )
                 )
+                teraBoxDownloadStarted = true
                 for (stage in 0..2) {
                     if (stage !in completedStages) completedStages.add(stage)
                 }
-                if (3 !in completedStages) completedStages.add(3)
                 currentStage = 3
-                pageHint = "File berhasil diteruskan ke pengelola download IO Tools."
+                pageHint = "Permintaan file diterima. Mengunduh dan menyimpan ke Download/IO-Tools…"
+                blobMonitorVersion += 1
                 pageLoading = false
                 error = null
             })
@@ -397,9 +528,12 @@ fun TeraBoxDownloaderScreen() {
             webViews.toList().forEach { page ->
                 page.stopLoading()
                 page.setDownloadListener(null)
+                page.removeJavascriptInterface("NSIOBlobBridge")
+                blobBridges.remove(page)?.close()
                 page.destroy()
             }
             webViews.clear()
+            blobBridges.clear()
         }
     }
 
