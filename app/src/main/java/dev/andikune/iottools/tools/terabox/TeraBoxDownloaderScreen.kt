@@ -518,6 +518,15 @@ fun TeraBoxDownloaderScreen() {
                 }
             }
             target.setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
+                if (url.startsWith("blob:", true)) {
+                    pageHint = "FastDL menghasilkan Blob. IO Tools sedang menerima file melalui jembatan internal."
+                    blobMonitorVersion += 1
+                    return@DownloadListener
+                }
+                if (url.startsWith("data:", true)) {
+                    error = "FastDL menghasilkan data URL yang tidak didukung sebagai unduhan aman."
+                    return@DownloadListener
+                }
                 if (!TeraBoxResolver.isSafeDirectUrl(url)) {
                     val scheme = runCatching { android.net.Uri.parse(url).scheme }.getOrNull() ?: "unknown"
                     error = "Permintaan unduhan terdeteksi, tetapi URL $scheme belum termasuk sumber media HTTPS yang diizinkan. Tidak ada file yang diunduh."
