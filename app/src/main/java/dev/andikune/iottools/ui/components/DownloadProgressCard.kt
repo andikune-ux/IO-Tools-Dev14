@@ -110,7 +110,11 @@ fun DownloadProgressCard(
                                     DownloadStatus.COMPLETED -> "UNDUHAN BERHASIL"
                                     DownloadStatus.ERROR -> "UNDUHAN GAGAL"
                                     DownloadStatus.CONNECTING -> "MENGHUBUNGKAN..."
-                                    DownloadStatus.DOWNLOADING -> "SEDANG MENGUNDUH VIDEO"
+                                    DownloadStatus.DOWNLOADING -> when (downloadState.fileName.substringAfterLast('.', "").lowercase()) {
+                                        "jpg", "jpeg", "png", "webp", "gif", "bmp" -> "SEDANG MENGUNDUH FOTO"
+                                        "mp4", "m4v", "mov", "webm", "mkv", "avi", "flv" -> "SEDANG MENGUNDUH VIDEO"
+                                        else -> "SEDANG MENGUNDUH FILE"
+                                    }
                                     else -> "DOWNLOAD MANAGER"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
