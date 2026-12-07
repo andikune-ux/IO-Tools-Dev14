@@ -282,6 +282,43 @@ object AppDownloadManager {
         throw IllegalStateException("Gagal mengikuti redirect unduhan.")
     }
 
+    fun beginBlobCapture(context: Context, fileName: String, mimeType: String, totalBytes: Long) {
+        cancelDownload()
+        val title = "TeraBox · $fileName"
+        _downloadState.value = AppDownloadState(
+            isDownloading = true, url = "blob:", fileName = fileName, title = title,
+            progress = 0f, progressPercent = 0, speedFormatted = "Menerima dari FastDL...",
+            bytesDownloadedFormatted = "0 B",
+            totalBytesFormatted = if (totalBytes > 0L) formatBytes(totalBytes) else "Ukuran tidak diketahui",
+            status = DownloadStatus.DOWNLOADING, statusMessage = "Mengunduh data dari FastDL...",
+            indeterminate = totalBytes <= 0L
+        )
+        runCatching { DownloadService.start(context, title) }.onFailure { failure ->
+            _downloadState.value = _downloadState.value.copy(
+                isDownloading = false, status = DownloadStatus.ERROR, indeterminate = false,
+                statusMessage = "Layanan unduhan gagal dimulai.",
+                errorMessage = failure.message ?: "Tidak dapat menjalankan layanan unduhan."
+            )
+        }
+    }
+
+    fun updateBlobCaptureProgress(context: Context, fileName: String, downloaded: Long, totalBytes: Long) {
+        val current = _downloadState.value
+        if (current.status != DownloadStatus.DOWNLOADING || current.fileName != fileName) return
+        val knownSize = totalBytes > 0L
+        val percent = if (knownSize) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+        val next = current.copy(
+            progress = if (knownSize) (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f,
+            progressPercent = percent,
+            bytesDownloadedFormatted = formatBytes(downloaded),
+            totalBytesFormatted = if (knownSize) formatBytes(totalBytes) else "Ukuran tidak diketahui",
+            indeterminate = !knownSize,
+            statusMessage = if (knownSize) "Mengunduh dari FastDL... $percent%" else "Mengunduh dari FastDL... \${formatBytes(downloaded)}"
+        )
+        _downloadState.value = next
+        DownloadService.update(context, next.title, next.statusMessage, if (next.indeterminate) null else percent)
+    }
+
     fun startDownload(
         context: Context,
         directUrl: String,
@@ -596,9 +633,14 @@ object AppDownloadManager {
         suggestedFileName: String,
         title: String,
         mimeType: String = "application/octet-stream",
+        preserveCaptureProgress: Boolean = false,
         onSuccess: (Uri) -> Unit = {}
     ) {
-        cancelDownload()
+        val existingCapture = _downloadState.value
+        val continuingCapture = preserveCaptureProgress &&
+            existingCapture.status == DownloadStatus.DOWNLOADING &&
+            existingCapture.fileName == suggestedFileName
+        if (!continuingCapture) cancelDownload()
         val downloadId = synchronized(downloadLock) {
             downloadSequence.incrementAndGet().also { activeDownloadId = it }
         }
@@ -611,15 +653,22 @@ object AppDownloadManager {
             )
             return
         }
-        _downloadState.value = AppDownloadState(
-            isDownloading = true, fileName = safeName, title = title,
-            progress = 0f, progressPercent = 0, speedFormatted = "Menyiapkan file...",
-            bytesDownloadedFormatted = "0 B", totalBytesFormatted = formatBytes(sourceFile.length()),
-            status = DownloadStatus.DOWNLOADING, statusMessage = "Menyimpan hasil resolver...",
-            indeterminate = false
-        )
+        if (continuingCapture) {
+            _downloadState.value = existingCapture.copy(
+                fileName = safeName, title = title, progress = 1f, progressPercent = 100,
+                indeterminate = false, statusMessage = "File diterima. Menyimpan ke Download/IO-Tools..."
+            )
+        } else {
+            _downloadState.value = AppDownloadState(
+                isDownloading = true, fileName = safeName, title = title,
+                progress = 0f, progressPercent = 0, speedFormatted = "Menyiapkan file...",
+                bytesDownloadedFormatted = "0 B", totalBytesFormatted = formatBytes(sourceFile.length()),
+                status = DownloadStatus.DOWNLOADING, statusMessage = "Menyimpan hasil resolver...",
+                indeterminate = false
+            )
+        }
         try {
-            DownloadService.start(context, title)
+            if (!continuingCapture) DownloadService.start(context, title)
         } catch (error: Exception) {
             _downloadState.value = _downloadState.value.copy(
                 isDownloading = false, status = DownloadStatus.ERROR, indeterminate = false,
@@ -652,7 +701,7 @@ object AppDownloadManager {
                         output.output.write(buffer, 0, count)
                         copied += count
                         val percent = ((copied * 100L) / total).toInt().coerceIn(0, 100)
-                        if (activeDownloadId == downloadId) {
+                        if (activeDownloadId == downloadId && !continuingCapture) {
                             _downloadState.value = _downloadState.value.copy(
                                 progress = (copied.toFloat() / total).coerceIn(0f, 1f),
                                 progressPercent = percent,
