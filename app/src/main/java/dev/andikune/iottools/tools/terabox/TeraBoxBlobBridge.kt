@@ -137,7 +137,7 @@ internal class TeraBoxBlobBridge(
     }
 
     @Synchronized
-    fun networkDiagnosticSnapshot(): String = synchronized(networkDiagnostics) { networkDiagnostics.joinToString("\\n") }
+    fun networkDiagnosticSnapshot(): String = synchronized(networkDiagnostics) { networkDiagnostics.joinToString("\n") }
 
     @Synchronized
     fun close() {
