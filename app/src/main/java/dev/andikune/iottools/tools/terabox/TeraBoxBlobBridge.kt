@@ -11,7 +11,11 @@ import java.util.concurrent.atomic.AtomicLong
  * Receives a Blob from the resolver page in bounded Base64 chunks.
  * The browser never has to serialize the entire media file into one JS string.
  */
-internal class TeraBoxBlobBridge(context: Context) {
+internal class TeraBoxBlobBridge(
+    context: Context,
+    private val onBegin: (String, String, Long) -> Unit = { _, _, _ -> },
+    private val onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
+) {
     private val cacheDir = File(context.cacheDir, "terabox-resolver").apply { mkdirs() }
     private val sequence = AtomicLong()
     private var output: FileOutputStream? = null
@@ -43,6 +47,7 @@ internal class TeraBoxBlobBridge(context: Context) {
             writingFile = file
             completedFile = null
             failure = null
+            onBegin(fileName, mimeType, expectedSize)
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menyiapkan file sementara."
@@ -63,6 +68,7 @@ internal class TeraBoxBlobBridge(context: Context) {
                 (expectedSize >= 0L && currentLength + bytes.size > expectedSize)
             ) throw IllegalArgumentException("Ukuran data Blob melebihi ukuran yang dilaporkan.")
             stream.write(bytes)
+            onProgress(fileName, currentLength + bytes.size, expectedSize)
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menerima potongan file."
@@ -86,6 +92,7 @@ internal class TeraBoxBlobBridge(context: Context) {
             }
             completedFile = file
             writingFile = null
+            onProgress(fileName, file.length(), file.length())
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menyelesaikan file Blob."
