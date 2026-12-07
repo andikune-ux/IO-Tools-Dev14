@@ -313,7 +313,7 @@ object AppDownloadManager {
             bytesDownloadedFormatted = formatBytes(downloaded),
             totalBytesFormatted = if (knownSize) formatBytes(totalBytes) else "Ukuran tidak diketahui",
             indeterminate = !knownSize,
-            statusMessage = if (knownSize) "Mengunduh dari FastDL... $percent%" else "Mengunduh dari FastDL... \${formatBytes(downloaded)}"
+            statusMessage = if (knownSize) "Mengunduh dari FastDL... $percent%" else "Mengunduh dari FastDL... ${formatBytes(downloaded)}"
         )
         _downloadState.value = next
         DownloadService.update(context, next.title, next.statusMessage, if (next.indeterminate) null else percent)
