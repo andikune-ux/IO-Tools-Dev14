@@ -208,7 +208,8 @@ fun TeraBoxDownloaderScreen() {
                     pageHint = "File Blob berhasil diterima. Menyimpan ke Download/IO-Tools…"
                     AppDownloadManager.startDownloadFromFile(
                         context = context, sourceFile = file, suggestedFileName = suggested,
-                        title = "TeraBox · $suggested", mimeType = mime
+                        title = "TeraBox · $suggested", mimeType = mime,
+                        preserveCaptureProgress = true
                     )
                 }
             }
