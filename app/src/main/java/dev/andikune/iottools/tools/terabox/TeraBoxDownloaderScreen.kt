@@ -281,14 +281,16 @@ fun TeraBoxDownloaderScreen() {
                     if (view === activeWebView) {
                         pageLoading = true
                         pageReady = false
+                        updateStage(url, false)
+                        refreshBackState()
                     }
-                    updateStage(url, false)
-                    refreshBackState()
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    updateStage(url, true)
-                    if (view === webView && url?.let { runCatching { android.net.Uri.parse(it).path == "/id" }.getOrDefault(false) } == true) {
+                    if (view === activeWebView) updateStage(url, true)
+                    if (view === activeWebView && view === webView &&
+                        url?.let { runCatching { android.net.Uri.parse(it).path == "/id" }.getOrDefault(false) } == true
+                    ) {
                         val encodedLink = org.json.JSONObject.quote(link.trim())
                         val fillScript = """
                             (function() {
@@ -518,8 +520,8 @@ private fun TeraBoxStageIndicator(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        index in completedStages -> AccentEmerald
                                         index == currentStage -> AccentCyan
+                                        index in completedStages -> AccentEmerald
                                         else -> TextSecondary.copy(alpha = 0.35f)
                                     }
                                 )
@@ -545,9 +547,10 @@ private fun TeraBoxStageIndicator(
                     )
                     Text(
                         when {
-                            index in completedStages -> "Selesai"
                             index == currentStage && loading -> "Membaca"
+                            index == currentStage && index in completedStages -> "Dibuka lagi"
                             index == currentStage -> "Aktif"
+                            index in completedStages -> "Selesai"
                             else -> "Menunggu"
                         },
                         color = TextSecondary,
