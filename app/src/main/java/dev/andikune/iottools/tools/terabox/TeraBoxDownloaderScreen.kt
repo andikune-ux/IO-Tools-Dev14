@@ -376,11 +376,18 @@ fun TeraBoxDownloaderScreen() {
                     val level = consoleMessage?.messageLevel()
                     // Some sites emit styled console objects ("%c%o") as routine diagnostics.
                     // They are not JavaScript exceptions and must not be shown as download errors.
-                    val isFormattedConsoleObject = message.contains("%c%o", ignoreCase = true) ||
+                    // Ignore Chrome DevTools styled console formatting (%c, %d, %o, etc.).
+                    // These are presentation arguments, not exceptions from the downloader.
+                    val isFormattedConsoleOutput =
+                        Regex("%[a-zA-Z]").containsMatchIn(message) &&
+                            (message.contains("font-size:", ignoreCase = true) ||
+                                message.contains("color:", ignoreCase = true) ||
+                                message.contains("[object Object]", ignoreCase = true) ||
+                                message.contains("NaN", ignoreCase = true)) ||
                         (message.contains("[object Object]", ignoreCase = true) &&
                             !message.contains("Uncaught", ignoreCase = true))
                     if (level == ConsoleMessage.MessageLevel.ERROR &&
-                        message.isNotBlank() && !isFormattedConsoleObject
+                        message.isNotBlank() && !isFormattedConsoleOutput
                     ) {
                         val host = runCatching { android.net.Uri.parse(target.url.orEmpty()).host }.getOrNull()
                         val line = consoleMessage?.lineNumber()?.takeIf { it > 0 }?.let { " baris $it" }.orEmpty()
