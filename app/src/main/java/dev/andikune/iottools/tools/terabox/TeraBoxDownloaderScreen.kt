@@ -110,11 +110,20 @@ private const val TERABOX_BLOB_CAPTURE_HOOK = """
       window.__nsioBlobCaptureStarted = false;
     }
   }
+  window.__nsioBlobQueue = [];
   const originalCreateObjectURL = URL.createObjectURL.bind(URL);
   URL.createObjectURL = function(object) {
     const result = originalCreateObjectURL(object);
-    if (object instanceof Blob && object.size > 0) setTimeout(() => captureBlob(object, result), 50);
+    if (object instanceof Blob && object.size > 0) window.__nsioBlobQueue.push({ blob: object, url: result });
     return result;
+  };
+  const originalAnchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function() {
+    if (this.href && this.href.startsWith('blob:')) {
+      const queued = window.__nsioBlobQueue.find(item => item.url === this.href);
+      if (queued) setTimeout(() => captureBlob(queued.blob, queued.url), 0);
+    }
+    return originalAnchorClick.call(this);
   };
   document.addEventListener('click', function(event) {
     const anchor = event.target && event.target.closest ? event.target.closest('a[href^="blob:"]') : null;
