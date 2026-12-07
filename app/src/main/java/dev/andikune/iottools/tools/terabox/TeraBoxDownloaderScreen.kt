@@ -14,6 +14,7 @@ import android.webkit.URLUtil
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -335,7 +336,7 @@ fun TeraBoxDownloaderScreen() {
                     title = "TeraBox · $name",
                     mimeType = mime,
                     customHeaders = mapOf(
-                        "Referer" to (view?.url ?: "https://fastdl.teradownloader.com/"),
+                        "Referer" to (target.url ?: "https://fastdl.teradownloader.com/"),
                         "User-Agent" to (userAgent?.takeIf { it.isNotBlank() } ?: target.settings.userAgentString)
                     )
                 )
