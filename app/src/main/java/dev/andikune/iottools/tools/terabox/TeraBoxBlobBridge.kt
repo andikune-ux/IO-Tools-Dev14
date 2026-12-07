@@ -14,7 +14,8 @@ import java.util.concurrent.atomic.AtomicLong
 internal class TeraBoxBlobBridge(
     context: Context,
     private val onBegin: (String, String, Long) -> Unit = { _, _, _ -> },
-    private val onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
+    private val onProgress: (String, Long, Long) -> Unit = { _, _, _ -> },
+    private val onFailure: (String, String) -> Unit = { _, _ -> }
 ) {
     private val cacheDir = File(context.cacheDir, "terabox-resolver").apply { mkdirs() }
     private val sequence = AtomicLong()
@@ -51,6 +52,7 @@ internal class TeraBoxBlobBridge(
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menyiapkan file sementara."
+            onFailure(fileName, failure.orEmpty())
             false
         }
     }
@@ -72,6 +74,7 @@ internal class TeraBoxBlobBridge(
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menerima potongan file."
+            onFailure(fileName, failure.orEmpty())
             false
         }
     }
@@ -96,6 +99,7 @@ internal class TeraBoxBlobBridge(
             true
         } catch (error: Exception) {
             failure = error.message ?: "Gagal menyelesaikan file Blob."
+            onFailure(fileName, failure.orEmpty())
             runCatching { output?.close() }
             output = null
             writingFile?.delete()
@@ -108,6 +112,7 @@ internal class TeraBoxBlobBridge(
     @JavascriptInterface
     fun fail(message: String?) {
         failure = message?.take(500)?.ifBlank { null } ?: "JavaScript gagal mengambil Blob unduhan."
+        onFailure(fileName, failure.orEmpty())
         runCatching { output?.close() }
         output = null
         writingFile?.delete()
