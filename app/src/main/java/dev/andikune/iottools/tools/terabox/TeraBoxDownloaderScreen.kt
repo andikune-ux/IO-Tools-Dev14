@@ -361,6 +361,9 @@ fun TeraBoxDownloaderScreen() {
                 },
                 onProgress = { name, downloaded, total ->
                     AppDownloadManager.updateBlobCaptureProgress(context.applicationContext, name, downloaded, total)
+                },
+                onFailure = { name, message ->
+                    AppDownloadManager.failBlobCapture(context.applicationContext, name, message)
                 }
             )
             blobBridges[target] = bridge
