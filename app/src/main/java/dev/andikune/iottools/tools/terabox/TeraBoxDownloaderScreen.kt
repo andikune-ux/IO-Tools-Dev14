@@ -34,12 +34,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -504,7 +506,7 @@ fun TeraBoxDownloaderScreen() {
         fastDlAutoTried = false
         fastDlNativeActive = false
         webViewVisible = true
-        controlsExpanded = false
+        controlsExpanded = true
         pageReady = false
         pageLoading = true
         canGoBack = false
@@ -1016,9 +1018,12 @@ private fun TeraBoxStageIndicator(
     completedStages: Set<Int>,
     loading: Boolean
 ) {
+    val lastIndex = teraBoxStages.lastIndex
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             teraBoxStages.forEachIndexed { index, stage ->
+                val isDone = index in completedStages && (index != currentStage || currentStage == lastIndex)
+                val isActive = index == currentStage && !isDone
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1029,20 +1034,38 @@ private fun TeraBoxStageIndicator(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        index == currentStage && index in completedStages &&
-                                            completedStages.maxOrNull() == currentStage && !loading -> AccentEmerald
-                                        index == currentStage -> AccentCyan
-                                        index in completedStages -> AccentEmerald
-                                        else -> TextSecondary.copy(alpha = 0.35f)
-                                    }
+                            modifier = Modifier.size(22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                isDone -> Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "Selesai",
+                                    tint = AccentEmerald,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                        )
-                        if (index < teraBoxStages.lastIndex) {
+                                isActive -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.fillMaxSize(),
+                                        color = AccentCyan,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(AccentCyan)
+                                    )
+                                }
+                                else -> Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(TextSecondary.copy(alpha = 0.35f))
+                                )
+                            }
+                        }
+                        if (index < lastIndex) {
                             Spacer(
                                 Modifier
                                     .weight(1f)
@@ -1050,7 +1073,7 @@ private fun TeraBoxStageIndicator(
                                     .height(2.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (index in completedStages) AccentEmerald
+                                        if (isDone) AccentEmerald
                                         else TextSecondary.copy(alpha = 0.25f)
                                     )
                             )
@@ -1058,17 +1081,18 @@ private fun TeraBoxStageIndicator(
                     }
                     Text(
                         stage.title,
-                        color = if (index == currentStage) AccentCyan else TextPrimary,
+                        color = when {
+                            isDone -> AccentEmerald
+                            isActive -> AccentCyan
+                            else -> TextPrimary
+                        },
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
                         when {
-                            index == currentStage && loading -> "Membaca"
-                            index == currentStage && index in completedStages &&
-                                completedStages.maxOrNull() == currentStage -> "Selesai"
-                            index == currentStage && index in completedStages -> "Dibuka lagi"
-                            index == currentStage -> "Aktif"
-                            index in completedStages -> "Selesai"
+                            isDone -> "Selesai"
+                            isActive && loading -> "Memuat"
+                            isActive -> "Proses"
                             else -> "Menunggu"
                         },
                         color = TextSecondary,
