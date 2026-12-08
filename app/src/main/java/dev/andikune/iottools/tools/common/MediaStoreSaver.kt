@@ -347,7 +347,7 @@ object MediaStoreSaver {
             val exists = mediaStoreNameExists(
                 context,
                 candidate,
-                "$baseDirectory/$subDirectory",
+                joinRelativePath(baseDirectory, subDirectory),
                 collection
             )
             if (exists == false) return candidate
