@@ -103,7 +103,7 @@ object AppDownloadManager {
             normalized.contains("twitter") || normalized.contains("x downloader") -> "X"
             normalized.contains("telegram") -> "Telegram"
             normalized.contains("pembaruan") || normalized.contains("update") -> "Pembaruan Aplikasi"
-            else -> "Lainnya"
+            else -> normalized.take(48).ifBlank { "Lainnya" }
         }
         return "IO Tools/$folder"
     }
