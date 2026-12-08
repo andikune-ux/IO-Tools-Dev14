@@ -17,7 +17,8 @@ data class UcDriveEntry(
     val fileName: String,
     val size: Long,
     val isDirectory: Boolean,
-    val relativePath: String = ""
+    val relativePath: String = "",
+    val thumbnailUrl: String? = null
 )
 
 data class UcDriveDownloadInfo(
@@ -84,7 +85,10 @@ class UcDriveClient {
                 if (fid.isBlank()) continue
                 val directory = item.optBoolean("dir", item.optInt("dir", 0) == 1)
                 val size = item.optLong("size", item.optString("size").toLongOrNull() ?: 0L)
-                result += UcDriveEntry(fid, name, size, directory)
+                val thumbnail = sequenceOf("thumbnail_url", "thumb_url", "cover_url", "thumb")
+                    .mapNotNull { key -> item.optString(key).takeIf { value -> value.startsWith("https://") } }
+                    .firstOrNull()
+                result += UcDriveEntry(fid, name, size, directory, thumbnailUrl = thumbnail)
             }
             if (items.length() < pageSize) break
         }
@@ -103,7 +107,7 @@ class UcDriveClient {
                 val childPath = if (path.isBlank()) child.fileName else path + "/" + child.fileName
                 if (child.isDirectory) {
                     walk(child.fid, childPath, depth + 1)
-                } else if (isVideoFile(child.fileName)) {
+                } else if (isMediaFile(child.fileName)) {
                     videos += child.copy(relativePath = childPath)
                 }
             }
@@ -248,6 +252,13 @@ class UcDriveClient {
             return extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "flv", "wmv", "3gp", "ts", "m2ts")
         }
 
+        fun isImageFile(fileName: String): Boolean {
+            val extension = fileName.substringAfterLast('.', "").lowercase()
+            return extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+        }
+
+        fun isMediaFile(fileName: String): Boolean = isVideoFile(fileName) || isImageFile(fileName)
+
         fun mimeTypeForFileName(fileName: String): String {
             return when (fileName.substringAfterLast('.', "").lowercase()) {
                 "mov" -> "video/quicktime"
@@ -258,6 +269,13 @@ class UcDriveClient {
                 "wmv" -> "video/x-ms-wmv"
                 "3gp" -> "video/3gpp"
                 "ts", "m2ts" -> "video/mp2t"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "bmp" -> "image/bmp"
+                "heic", "heif" -> "image/heic"
+                "avif" -> "image/avif"
                 else -> "video/mp4"
             }
         }
