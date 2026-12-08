@@ -17,9 +17,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.andikune.iottools.tools.common.AppDownloadManager
@@ -298,6 +301,7 @@ fun TeraBoxDownloaderScreen() {
     }
     var link by remember { mutableStateOf("") }
     var webViewVisible by remember { mutableStateOf(false) }
+    var controlsExpanded by remember { mutableStateOf(true) }
     var pageLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var pageReady by remember { mutableStateOf(false) }
@@ -418,7 +422,11 @@ fun TeraBoxDownloaderScreen() {
                     error = null
                 }
                 dev.andikune.iottools.tools.common.DownloadStatus.ERROR -> {
-                    pageHint = "File diterima, tetapi penyimpanan gagal."
+                    pageHint = if (fastDlAutoTried) {
+                        "Unduhan TeraBox gagal. Lihat detail kesalahan di kartu unduhan."
+                    } else {
+                        "File diterima, tetapi penyimpanan gagal."
+                    }
                     error = downloadState.errorMessage ?: downloadState.statusMessage
                 }
                 else -> Unit
@@ -491,6 +499,7 @@ fun TeraBoxDownloaderScreen() {
         fastDlAutoTried = false
         fastDlNativeActive = false
         webViewVisible = true
+        controlsExpanded = true
         pageReady = false
         pageLoading = true
         canGoBack = false
@@ -839,85 +848,134 @@ fun TeraBoxDownloaderScreen() {
         modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("TERABOX DOWNLOADER", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Tempel tautan berbagi TeraBox. Halaman lanjutan dan popup diproses di dalam IO Tools tanpa menampilkan tab browser.",
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (!webViewVisible) {
+            Text("TERABOX DOWNLOADER", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Tempel tautan berbagi TeraBox. Halaman lanjutan dan popup diproses di dalam IO Tools tanpa menampilkan tab browser.",
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         Card(colors = CardDefaults.cardColors(containerColor = SlateElevated), shape = RoundedCornerShape(14.dp)) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CyberTextField(
-                    value = link,
-                    onValueChange = { link = it; error = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "Link berbagi TeraBox",
-                    placeholder = "Tempel link berbagi TeraBox di sini",
-                    historyScope = "terabox",
-                    historyTitle = "TeraBox"
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = ::pasteLink, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null)
-                        Text(" Tempel")
-                    }
-                    Button(
-                        onClick = ::openLink,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color.Black)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Text(if (webViewVisible) " Muat ulang" else " Buka WebView")
-                    }
-                }
-                if (webViewVisible) {
-                    TeraBoxStageIndicator(
-                        currentStage = currentStage,
-                        completedStages = completedStages.toSet(),
-                        loading = pageLoading
+            Column(
+                Modifier.fillMaxWidth().padding(if (webViewVisible) 8.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!webViewVisible) {
+                    CyberTextField(
+                        value = link,
+                        onValueChange = { link = it; error = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "Link berbagi TeraBox",
+                        placeholder = "Tempel link berbagi TeraBox di sini",
+                        historyScope = "terabox",
+                        historyTitle = "TeraBox"
                     )
-                    Text(pageHint, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = ::pasteLink, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = null)
+                            Text(" Tempel")
+                        }
+                        Button(
+                            onClick = ::openLink,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color.Black)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Text(" Buka WebView")
+                        }
+                    }
+                } else {
+                    // While browsing, keep only a compact toolbar so the WebView
+                    // gets almost the full screen height. The full control panel
+                    // can still be expanded with the "Panel" toggle.
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(onClick = ::goBackOnePage) {
+                        OutlinedButton(
+                            onClick = ::goBackOnePage,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
                             Icon(Icons.Default.ArrowBack, contentDescription = null)
-                            Text(if (canGoBack) " Kembali" else " Tutup halaman")
+                            Text(if (canGoBack) " Kembali" else " Tutup")
                         }
                         Text(
                             when {
-                                pageLoading -> "Membaca halaman tujuan…"
+                                pageLoading -> "Membaca halaman…"
                                 pageReady -> "Halaman terbaca"
                                 else -> "Menunggu halaman"
                             },
                             color = TextSecondary,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = ::openLink,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Muat ulang")
+                        }
+                        Text(
+                            if (controlsExpanded) "Ringkas" else "Panel",
+                            color = AccentCyan,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .clickable { controlsExpanded = !controlsExpanded }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
                     }
-                    fastDlRequest?.let { request ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "Unduhan langsung: ${request.fileName}",
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                if (fastDlNativeActive) "Mengunduh segmen video tanpa ffmpeg…"
-                                else "Gunakan tombol ini jika FastDL di WebView gagal menyiapkan file.",
-                                color = TextSecondary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            OutlinedButton(
-                                onClick = { startNativeFastDl(false) },
-                                enabled = !fastDlNativeActive
+                    if (controlsExpanded) {
+                        TeraBoxStageIndicator(
+                            currentStage = currentStage,
+                            completedStages = completedStages.toSet(),
+                            loading = pageLoading
+                        )
+                        Text(
+                            pageHint,
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        fastDlRequest?.let { request ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(if (fastDlNativeActive) "Unduhan langsung berjalan…" else "Unduh langsung (native)")
+                                OutlinedButton(
+                                    onClick = { startNativeFastDl(false) },
+                                    enabled = !fastDlNativeActive,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(if (fastDlNativeActive) "Mengunduh…" else "Unduh native")
+                                }
+                                Text(
+                                    if (fastDlNativeActive) "Mengunduh segmen video tanpa ffmpeg…"
+                                    else request.fileName,
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
                 }
-                error?.let { Text(it, color = AccentRose, style = MaterialTheme.typography.bodySmall) }
+                error?.let {
+                    Text(
+                        it,
+                        color = AccentRose,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         if (webViewVisible) {
@@ -943,11 +1001,13 @@ fun TeraBoxDownloaderScreen() {
             }
         }
         DownloadProgressCard()
-        Text(
-            "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. IO Tools tidak melewati verifikasi tersebut.",
-            color = AccentEmerald,
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (!webViewVisible) {
+            Text(
+                "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. IO Tools tidak melewati verifikasi tersebut.",
+                color = AccentEmerald,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 

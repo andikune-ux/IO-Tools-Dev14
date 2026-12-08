@@ -163,6 +163,16 @@ object TeraBoxResolver {
             javaScriptCanOpenWindowsAutomatically = true; setSupportMultipleWindows(true)
             allowFileAccess = false; allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // FastDL/TeraDownloader pages rely on the viewport meta tag. Without
+            // these flags WebView falls back to a fixed layout width, so the page
+            // renders wider than the screen and the download button gets clipped.
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
+            textZoom = 100
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)

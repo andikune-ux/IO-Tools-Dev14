@@ -6,11 +6,15 @@ import android.media.MediaExtractor
 import android.media.MediaMuxer
 import dev.andikune.iottools.tools.common.VideoDownloadHelper
 import java.io.File
+import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -22,7 +26,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 
 /**
  * A FastDL link carries the encrypted (Base64) TeraBox HLS manifest in its
@@ -70,6 +77,101 @@ object TeraBoxFastDownload {
     private const val MAX_SEGMENTS = 2_000
     private const val SEGMENT_CONCURRENCY = 4
     private const val SEGMENT_RETRIES = 3
+
+    /**
+     * Indonesian ISPs often hijack DNS for `*.workers.dev` and point it at a
+     * block page (for example 16.78.17.99), which makes the native downloader
+     * time out even though the same host works in Chrome's secure DNS. Resolve
+     * that host through DNS-over-HTTPS instead of the system resolver.
+     */
+    private val dohClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val dohCache = ConcurrentHashMap<String, List<InetAddress>>()
+
+    private val mediaClient by lazy {
+        VideoDownloadHelper.client.newBuilder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    return if (hostname.endsWith(".workers.dev", ignoreCase = true) ||
+                        hostname.equals("workers.dev", ignoreCase = true)
+                    ) {
+                        resolveWorkersHost(hostname)
+                    } else {
+                        VideoDownloadHelper.client.dns.lookup(hostname)
+                    }
+                }
+            })
+            .build()
+    }
+
+    private fun resolveWorkersHost(hostname: String): List<InetAddress> {
+        dohCache[hostname]?.let { return it }
+        val resolved = resolveWithDoh(hostname)
+        if (resolved.isNotEmpty()) {
+            dohCache[hostname] = resolved
+            return resolved
+        }
+        val system = runCatching { VideoDownloadHelper.client.dns.lookup(hostname) }
+            .getOrDefault(emptyList())
+        val usable = system.filter {
+            VideoDownloadHelper.isPublicAddress(it) && !isBlockPageAddress(it)
+        }
+        if (usable.isEmpty()) {
+            throw UnknownHostException(
+                "DNS $hostname dialihkan oleh operator. Aktifkan DNS privat/DoH atau VPN, lalu coba lagi."
+            )
+        }
+        return usable
+    }
+
+    private fun isBlockPageAddress(address: InetAddress): Boolean {
+        val host = address.hostAddress.orEmpty()
+        return host.startsWith("16.78.17.") || host.startsWith("202.134.1.")
+    }
+
+    private fun resolveWithDoh(hostname: String): List<InetAddress> {
+        val endpoints = listOf(
+            "https://1.1.1.1/dns-query",
+            "https://1.0.0.1/dns-query",
+            "https://8.8.8.8/resolve",
+            "https://8.8.4.4/resolve"
+        )
+        val encodedName = URLEncoder.encode(hostname, "UTF-8")
+        for (endpoint in endpoints) {
+            val addresses = runCatching {
+                val request = Request.Builder()
+                    .url("$endpoint?name=$encodedName&type=A")
+                    .header("Accept", "application/dns-json")
+                    .build()
+                dohClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use emptyList<InetAddress>()
+                    val body = response.body?.string().orEmpty()
+                    val json = JSONObject(body)
+                    if (json.optInt("Status", -1) != 0) return@use emptyList<InetAddress>()
+                    val answers = json.optJSONArray("Answer") ?: return@use emptyList<InetAddress>()
+                    buildList {
+                        for (index in 0 until answers.length()) {
+                            val answer = answers.optJSONObject(index) ?: continue
+                            if (answer.optInt("type", 0) != 1) continue
+                            val value = answer.optString("data")
+                            if (value.isBlank()) continue
+                            val address = runCatching { InetAddress.getByName(value) }.getOrNull()
+                            if (address != null) add(address)
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            val publicAddresses = addresses.filter { VideoDownloadHelper.isPublicAddress(it) }
+            if (publicAddresses.isNotEmpty()) return publicAddresses
+        }
+        return emptyList()
+    }
 
     fun isFastDlUrl(raw: String): Boolean {
         val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return false
@@ -198,7 +300,7 @@ object TeraBoxFastDownload {
             .header("Referer", REFERER)
             .header("Origin", ORIGIN)
             .build()
-        VideoDownloadHelper.client.newCall(request).execute().use { response ->
+        mediaClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val snippet = runCatching { response.body?.string().orEmpty().take(180) }.getOrDefault("")
                 error(
@@ -263,7 +365,7 @@ object TeraBoxFastDownload {
                     val start = range.offset ?: 0L
                     builder.header("Range", "bytes=$start-${start + range.length - 1}")
                 }
-                VideoDownloadHelper.client.newCall(builder.build()).execute().use { response ->
+                mediaClient.newCall(builder.build()).execute().use { response ->
                     if (!response.isSuccessful) error("server mengembalikan HTTP ${response.code}")
                     val raw = response.body?.bytes() ?: error("respons segmen kosong")
                     if (raw.isEmpty()) error("segmen kosong")
@@ -299,7 +401,7 @@ object TeraBoxFastDownload {
             .header("Referer", REFERER)
             .header("Origin", ORIGIN)
             .build()
-        VideoDownloadHelper.client.newCall(request).execute().use { response ->
+        mediaClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("Kunci enkripsi video gagal diambil (HTTP ${response.code}).")
             val key = response.body?.bytes() ?: ByteArray(0)
             require(key.size == 16) { "Kunci enkripsi video tidak valid." }
