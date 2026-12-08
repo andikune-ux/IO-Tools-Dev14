@@ -389,10 +389,7 @@ fun InstagramDownloaderScreen() {
                                     )
                                 },
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (item.isVideo) AccentRose else AccentCyan,
-                                    contentColor = SlateCanvas
-                                ),
+                                colors = toolkitActionButtonColors(),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -169,6 +169,15 @@ private fun isToolkitProStyledActionLabel(text: String): Boolean {
         label.startsWith("UNDUH ")
 }
 
+/** Matte-white background shared by the explicitly approved Toolkit Pro actions. */
+@Composable
+fun toolkitActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = Color(0xFFF2F0E9),
+    contentColor = Color(0xFF29292D),
+    disabledContainerColor = Color(0xFFF2F0E9),
+    disabledContentColor = Color(0xFF77766F)
+)
+
 /**
  * Applies the approved Toolkit Pro label palette only to the explicitly
  * approved action types. Other labels retain standard Material button text.

@@ -449,12 +449,14 @@ private fun TotpCard(context: Context) {
             OutlinedButton(
                 onClick = { secret = Base32.encode(ByteArray(20).also { SecureRandom().nextBytes(it) }); isSaved = false; status = null; error = null },
                 enabled = !isLoading && !isSaving,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                colors = toolkitActionButtonColors()
             ) { CyberActionButtonLabel("BUAT SECRET BARU") }
             OutlinedButton(
                 onClick = ::saveSecret,
                 enabled = !isLoading && !isSaving && secret.isNotBlank(),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                colors = toolkitActionButtonColors()
             ) { CyberActionButtonLabel(if (isSaving) "MENYIMPAN..." else "SIMPAN SECRET", enabled = !isSaving) }
         }
         Spacer(modifier = Modifier.height(8.dp))

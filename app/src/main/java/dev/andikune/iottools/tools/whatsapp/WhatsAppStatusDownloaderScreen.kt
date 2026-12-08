@@ -44,6 +44,7 @@ import coil.compose.AsyncImage
 import dev.andikune.iottools.tools.common.MediaStoreSaver
 import dev.andikune.iottools.tools.common.DownloadService
 import dev.andikune.iottools.ui.components.CyberActionButtonLabel
+import dev.andikune.iottools.ui.components.toolkitActionButtonColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
@@ -312,7 +313,8 @@ fun WhatsAppStatusDownloaderScreen() {
                 }
             },
             enabled = selected.isNotEmpty() && !loading,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            colors = toolkitActionButtonColors()
         ) {
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else CyberActionButtonLabel("Unduh ${selected.size} Status terpilih")

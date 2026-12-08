@@ -210,21 +210,18 @@ fun TikTokDownloaderScreen() {
                         .fillMaxWidth()
                         .height(50.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentRose,
-                        contentColor = Color.White
-                    )
+                    colors = toolkitActionButtonColors()
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = Color.White,
+                            color = Color(0xFF29292D),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Sedang Mengambil Stream Video...", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("Sedang Mengambil Stream Video...", style = MaterialTheme.typography.labelLarge, color = Color(0xFF29292D), fontWeight = FontWeight.Bold)
                     } else {
-                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF29292D), modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         CyberActionButtonLabel("PROSES LINK & AMBIL VIDEO")
                     }
@@ -279,7 +276,7 @@ fun TikTokDownloaderScreen() {
                     Button(
                         onClick = { TikTokPhotoDownloader.downloadAll(context, photo) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald)
+                        colors = toolkitActionButtonColors()
                     ) {
                         Icon(Icons.Default.FileDownload, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -304,7 +301,7 @@ fun TikTokDownloaderScreen() {
                                 Button(
                                     onClick = { TikTokPhotoDownloader.downloadOne(context, photo, index) },
                                     modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald)
+                                    colors = toolkitActionButtonColors()
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -454,8 +451,8 @@ fun TikTokDownloaderScreen() {
                             },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentEmerald,
-                                contentColor = Color.White
+                                containerColor = Color(0xFFF2F0E9),
+                                contentColor = Color(0xFF29292D)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -492,8 +489,8 @@ fun TikTokDownloaderScreen() {
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = PrimaryIndigo,
-                                    contentColor = Color.White
+                                    containerColor = Color(0xFFF2F0E9),
+                                    contentColor = Color(0xFF29292D)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -484,10 +484,7 @@ fun UcMediaSnifferScreen() {
                                 },
                                 modifier = Modifier.weight(1.2f),
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (item.isStreamHls || item.isDash) AccentAmber else AccentCyan,
-                                    contentColor = SlateCanvas
-                                )
+                                colors = toolkitActionButtonColors()
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
