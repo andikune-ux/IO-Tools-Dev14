@@ -73,9 +73,18 @@ import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 private enum class UcDownloaderMode { UC_DRIVE, DIRECT }
+
+private object UcBrowserQueue {
+    val active = MutableStateFlow(false)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+}
 
 @Composable
 fun UcBrowserDownloaderScreen() {
@@ -94,7 +103,7 @@ fun UcBrowserDownloaderScreen() {
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var recursiveMode by remember { mutableStateOf(false) }
     var isResolving by remember { mutableStateOf(false) }
-    var isDownloadingQueue by remember { mutableStateOf(false) }
+    val queueActive by UcBrowserQueue.active.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
     var queueSummary by remember { mutableStateOf<String?>(null) }
 
@@ -125,7 +134,7 @@ fun UcBrowserDownloaderScreen() {
     }
 
     fun loadShare() {
-        if (isResolving || isDownloadingQueue) return
+        if (isResolving || queueActive) return
         isResolving = true
         message = "Menghubungkan ke UC Drive dan membaca folder..."
         queueSummary = null
@@ -198,7 +207,7 @@ fun UcBrowserDownloaderScreen() {
     fun scanSubfolders() {
         val activeClient = client ?: return
         val activePwdId = pwdId ?: return
-        if (isResolving || isDownloadingQueue) return
+        if (isResolving || queueActive) return
         val startFolder = folderStack.lastOrNull()?.first ?: "0"
         isResolving = true
         message = "Memindai foto dan video di folder serta seluruh subfolder..."
@@ -242,10 +251,10 @@ fun UcBrowserDownloaderScreen() {
         val activeClient = client ?: return
         val activePwdId = pwdId ?: return
         val chosen = entries.filter { !it.isDirectory && it.fid in selectedIds }
-        if (chosen.isEmpty() || isDownloadingQueue || globalDownload.isDownloading) return
-        isDownloadingQueue = true
+        if (chosen.isEmpty() || queueActive || globalDownload.isDownloading) return
+        UcBrowserQueue.active.value = true
         queueSummary = null
-        scope.launch {
+        UcBrowserQueue.scope.launch {
             var completed = 0
             val failures = ArrayList<String>()
             chosen.forEachIndexed { index, item ->
@@ -280,7 +289,7 @@ fun UcBrowserDownloaderScreen() {
             queueSummary = completed.toString() + " dari " + chosen.size + " video berhasil diunduh." +
                 if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else ""
             message = queueSummary
-            isDownloadingQueue = false
+            UcBrowserQueue.active.value = false
         }
     }
 
@@ -328,7 +337,7 @@ fun UcBrowserDownloaderScreen() {
             subtitle = "UC Drive publik tanpa login dan unduh tautan langsung",
             statusText = when {
                 isResolving -> "LOADING"
-                isDownloadingQueue -> "QUEUED"
+                queueActive -> "QUEUED"
                 isOwnActiveDownload && globalDownload.status == DownloadStatus.CONNECTING -> "CONNECTING"
                 isOwnActiveDownload -> "DOWNLOADING"
                 isOwnCompleted -> "COMPLETED"
@@ -411,7 +420,7 @@ fun UcBrowserDownloaderScreen() {
                         }
                         Button(
                             onClick = { loadShare() },
-                            enabled = !isResolving && !isDownloadingQueue && shareLink.isNotBlank(),
+                            enabled = !isResolving && !queueActive && shareLink.isNotBlank(),
                             modifier = Modifier.weight(1.25f)
                         ) {
                             if (isResolving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -491,7 +500,7 @@ fun UcBrowserDownloaderScreen() {
                                         scanSubfolders()
                                     }
                                 },
-                                enabled = !isResolving && !isDownloadingQueue,
+                                enabled = !isResolving && !queueActive,
                                 modifier = Modifier.weight(1f)
                             ) { Text(if (recursiveMode) "Isi folder" else "Pindai subfolder") }
                             TextButton(
@@ -537,7 +546,7 @@ fun UcBrowserDownloaderScreen() {
                                         onCheckedChange = { checked ->
                                             selectedIds = if (checked) selectedIds + item.fid else selectedIds - item.fid
                                         },
-                                        enabled = !isDownloadingQueue
+                                        enabled = !queueActive
                                     )
                                     if (item.thumbnailUrl != null) {
                                         AsyncImage(
@@ -574,11 +583,11 @@ fun UcBrowserDownloaderScreen() {
                         }
                         Button(
                             onClick = { downloadSelected() },
-                            enabled = selectedIds.isNotEmpty() && !isDownloadingQueue &&
+                            enabled = selectedIds.isNotEmpty() && !queueActive &&
                                 !isResolving && !globalDownload.isDownloading,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (isDownloadingQueue) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            if (queueActive) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             else androidx.compose.material3.Icon(Icons.Default.CloudDownload, contentDescription = null)
                             Text(" Unduh " + selectedIds.size + " media")
                         }
