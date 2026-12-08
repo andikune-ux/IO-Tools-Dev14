@@ -299,7 +299,7 @@ fun WhatsAppStatusDownloaderScreen() {
                                 val ext = item.name.substringAfterLast('.', if (item.mime.startsWith("video/")) "mp4" else "jpg")
                                 val safeName = MediaStoreSaver.sanitizeFileName(item.name, "status.$ext")
                                 val input = runCatching { context.contentResolver.openInputStream(item.uri) }.getOrNull()
-                                if (input != null && MediaStoreSaver.saveStream(context, safeName, item.mime, input, "IO-Tools/WhatsApp Status") != null) saved++
+                                if (input != null && MediaStoreSaver.saveStream(context, safeName, item.mime, input, "IO Tools/SWhatsApp") != null) saved++
                             }
                             withContext(Dispatchers.Main) {
                                 message = "$saved dari ${chosen.size} Status disimpan ke Download/IO-Tools/WhatsApp Status."
