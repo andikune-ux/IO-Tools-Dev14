@@ -2,6 +2,9 @@ package dev.andikune.iottools.tools.ucbrowser
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +39,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -88,6 +96,10 @@ fun UcBrowserDownloaderScreen() {
     var directFileName by remember { mutableStateOf("") }
     var isCheckingDirect by remember { mutableStateOf(false) }
     var directMessage by remember { mutableStateOf<String?>(null) }
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    var previewName by remember { mutableStateOf("") }
+    var previewMime by remember { mutableStateOf("") }
+    var previewLoading by remember { mutableStateOf(false) }
 
     val isOwnDownload = globalDownload.title.startsWith("UC Drive ·") ||
         globalDownload.title.startsWith("UC Browser ·")
@@ -122,7 +134,7 @@ fun UcBrowserDownloaderScreen() {
                 pwdId = listing.pwdId
                 folderStack = emptyList()
                 entries = listing.entries
-                message = "Folder berhasil dibaca. Pilih video yang ingin diunduh."
+                message = "Folder berhasil dibaca. Pilih video atau foto yang ingin diunduh."
             } catch (failure: Exception) {
                 message = failure.message ?: "Gagal membaca tautan UC Drive."
                 client = null
@@ -183,18 +195,39 @@ fun UcBrowserDownloaderScreen() {
         if (isResolving || isDownloadingQueue) return
         val startFolder = folderStack.lastOrNull()?.first ?: "0"
         isResolving = true
-        message = "Memindai video di folder dan seluruh subfolder..."
+        message = "Memindai foto dan video di folder serta seluruh subfolder..."
         scope.launch {
             try {
                 val videos = activeClient.listAllVideos(activePwdId, startFolder)
                 entries = videos
                 selectedIds = videos.map { it.fid }.toSet()
                 recursiveMode = true
-                message = videos.size.toString() + " video ditemukan termasuk subfolder."
+                message = videos.size.toString() + " foto/video ditemukan termasuk subfolder."
             } catch (failure: Exception) {
                 message = failure.message ?: "Pemindaian subfolder gagal."
             } finally {
                 isResolving = false
+            }
+        }
+    }
+
+    fun previewEntry(item: UcDriveEntry) {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        if (previewLoading) return
+        previewLoading = true
+        previewName = item.fileName
+        previewMime = UcDriveClient.mimeTypeForFileName(item.fileName)
+        scope.launch {
+            try {
+                val info = activeClient.getDownloadInfo(activePwdId, item.fid, passcode)
+                previewUrl = info.url
+                previewName = info.fileName.ifBlank { item.fileName }
+                previewMime = UcDriveClient.mimeTypeForFileName(previewName)
+            } catch (failure: Exception) {
+                message = failure.message ?: "Preview media tidak tersedia."
+            } finally {
+                previewLoading = false
             }
         }
     }
@@ -439,11 +472,11 @@ fun UcBrowserDownloaderScreen() {
                             ) { Text(if (recursiveMode) "Isi folder" else "Pindai subfolder") }
                             TextButton(
                                 onClick = {
-                                    val videoIds = entries.filter { !it.isDirectory && UcDriveClient.isVideoFile(it.fileName) }
+                                    val videoIds = entries.filter { !it.isDirectory && UcDriveClient.isMediaFile(it.fileName) }
                                         .map { it.fid }.toSet()
                                     selectedIds = if (videoIds.all { it in selectedIds }) emptySet() else videoIds
                                 },
-                                enabled = entries.any { !it.isDirectory && UcDriveClient.isVideoFile(it.fileName) }
+                                enabled = entries.any { !it.isDirectory && UcDriveClient.isMediaFile(it.fileName) }
                             ) { Text("Pilih video") }
                         }
                         if (isResolving) {
@@ -470,7 +503,7 @@ fun UcBrowserDownloaderScreen() {
                                         Text("Buka folder", color = TextSecondary, fontSize = 10.sp)
                                     }
                                 }
-                            } else if (!item.isDirectory && UcDriveClient.isVideoFile(item.fileName)) {
+                            } else if (!item.isDirectory && UcDriveClient.isMediaFile(item.fileName)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -482,11 +515,20 @@ fun UcBrowserDownloaderScreen() {
                                         },
                                         enabled = !isDownloadingQueue
                                     )
-                                    androidx.compose.material3.Icon(
-                                        Icons.Default.VideoFile,
-                                        contentDescription = null,
-                                        tint = Color(0xFF9DCDBF)
-                                    )
+                                    if (item.thumbnailUrl != null) {
+                                        AsyncImage(
+                                            model = item.thumbnailUrl,
+                                            contentDescription = "Thumbnail ${item.fileName}",
+                                            modifier = Modifier.size(54.dp),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        androidx.compose.material3.Icon(
+                                            Icons.Default.VideoFile,
+                                            contentDescription = null,
+                                            tint = Color(0xFF9DCDBF)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                                         Text(item.fileName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         val path = item.relativePath
@@ -497,11 +539,14 @@ fun UcBrowserDownloaderScreen() {
                                             fontSize = 10.sp
                                         )
                                     }
+                                    TextButton(onClick = { previewEntry(item) }, enabled = !previewLoading) {
+                                        Text(if (previewLoading && previewName == item.fileName) "..." else "Preview")
+                                    }
                                 }
                             }
                         }
-                        if (entries.none { it.isDirectory || (!it.isDirectory && UcDriveClient.isVideoFile(it.fileName)) }) {
-                            Text("Tidak ada video yang dapat ditampilkan di folder ini.", color = TextSecondary)
+                        if (entries.none { it.isDirectory || (!it.isDirectory && UcDriveClient.isMediaFile(it.fileName)) }) {
+                            Text("Tidak ada foto atau video yang dapat ditampilkan di folder ini.", color = TextSecondary)
                         }
                         Button(
                             onClick = { downloadSelected() },
@@ -511,7 +556,7 @@ fun UcBrowserDownloaderScreen() {
                         ) {
                             if (isDownloadingQueue) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             else androidx.compose.material3.Icon(Icons.Default.CloudDownload, contentDescription = null)
-                            Text(" Unduh " + selectedIds.size + " video")
+                            Text(" Unduh " + selectedIds.size + " media")
                         }
                     }
                 }
@@ -630,4 +675,53 @@ fun UcBrowserDownloaderScreen() {
             style = MaterialTheme.typography.bodySmall
         )
     }
+
+    if (previewUrl != null) {
+        Dialog(
+            onDismissRequest = { previewUrl = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                colors = CardDefaults.cardColors(containerColor = SlateElevated),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(previewName, color = TextPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { previewUrl = null }) { Text("Tutup") }
+                    }
+                    if (previewMime.startsWith("image/")) {
+                        AsyncImage(
+                            model = previewUrl,
+                            contentDescription = previewName,
+                            modifier = Modifier.fillMaxWidth().height(420.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().height(280.dp),
+                            factory = { viewContext ->
+                                VideoView(viewContext).apply {
+                                    setVideoURI(Uri.parse(previewUrl))
+                                    setOnPreparedListener { player ->
+                                        player.isLooping = true
+                                        start()
+                                    }
+                                    val controller = MediaController(viewContext)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+
 }
