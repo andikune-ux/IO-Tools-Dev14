@@ -40,6 +40,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.andikune.iottools.DeviceCommandCenterScreen
@@ -116,7 +119,7 @@ enum class MainNavigationTab(val label: String, val icon: ImageVector) {
 
 enum class ToolCategory(val label: String, val description: String, val icon: ImageVector, val color: Color) {
     TIKTOK("TikTok Downloader", "Unduh Video HD Tanpa Watermark & MP3", Icons.Default.CloudDownload, AccentRose),
-    WHATSAPP_STATUS("Status WA", "Unduh foto & video Status WhatsApp", Icons.Default.Chat, AccentEmerald),
+    WHATSAPP_STATUS("Status WhatsApp", "Unduh foto & video Status WhatsApp", Icons.Default.Chat, AccentEmerald),
     YOUTUBE("YouTube Downloader", "Video MP4 720p/360p & Audio MP3", Icons.Default.VideoLibrary, AccentRose),
     INSTAGRAM("Instagram Reels", "Unduh Reels & Foto Resolusi Asli", Icons.Default.CameraAlt, AccentPurple),
     TERABOX("TeraBox Downloader", "Unduh file dari link berbagi tanpa login/API Key", Icons.Default.CloudDownload, AccentCyan),
@@ -421,6 +424,23 @@ fun ModernAppTopBar(
     }
 }
 
+private fun toolTitleAccent(category: ToolCategory): Color = when (category) {
+    ToolCategory.TIKTOK -> Color(0xFFE99AB8)       // matte pink
+    ToolCategory.WHATSAPP_STATUS -> Color(0xFFE5CF83) // matte yellow
+    ToolCategory.YOUTUBE -> Color(0xFFE69A91)      // matte coral
+    ToolCategory.INSTAGRAM -> Color(0xFFC4A6E8)     // matte lilac
+    ToolCategory.TERABOX -> Color(0xFF8FC9E8)      // matte sky
+    ToolCategory.UC_SNIFFER -> Color(0xFF9DCDBF)   // matte mint
+    ToolCategory.QR_BARCODE -> Color(0xFFE8B77F)   // matte amber
+    ToolCategory.IMAGE -> Color(0xFFA9C5E8)        // matte blue
+    ToolCategory.PDF -> Color(0xFFE5A9A9)           // matte rose
+    ToolCategory.DATA_HASH -> Color(0xFFB5D29A)    // matte lime
+    ToolCategory.NETWORK -> Color(0xFF9EC7D8)      // matte teal
+    ToolCategory.PRIVACY -> Color(0xFFC0A9D9)      // matte violet
+    ToolCategory.MEDIA -> Color(0xFFE5C18B)        // matte sand
+    ToolCategory.LINK_BYPASS -> Color(0xFF9BCBB0)  // matte green
+}
+
 @Composable
 fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
     Column(
@@ -481,8 +501,24 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.Center
                         ) {
+                            val titleWords = cat.label.trim().split(Regex("\\s+"), limit = 3)
+                            val titleAccent = toolTitleAccent(cat)
                             Text(
-                                text = cat.label,
+                                text = buildAnnotatedString {
+                                    if (titleWords.isNotEmpty()) {
+                                        append(titleWords.first())
+                                        if (titleWords.size > 1) {
+                                            append(" ")
+                                            withStyle(SpanStyle(color = titleAccent)) {
+                                                append(titleWords[1])
+                                            }
+                                            if (titleWords.size > 2) {
+                                                append(" ")
+                                                append(titleWords.drop(2).joinToString(" "))
+                                            }
+                                        }
+                                    }
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
@@ -495,9 +531,10 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                                 text = cat.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                maxLines = 1
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                                maxLines = 3,
+                                softWrap = true
                             )
                         }
                     }
