@@ -602,7 +602,7 @@ object AppDownloadManager {
                             bytesDownloadedFormatted = formatBytes(finalSize),
                             indeterminate = false,
                             status = DownloadStatus.COMPLETED,
-                            statusMessage = "File tersimpan di Download/${outputDirectoryForTitle(title)}.",
+                            statusMessage = "File tersimpan di Penyimpanan Internal/${outputDirectoryForTitle(title)}.",
                             downloadedFile = output.file,
                             downloadedUri = finalUri,
                             downloadedName = finalName
@@ -613,7 +613,7 @@ object AppDownloadManager {
                         if (activeDownloadId == downloadId) {
                             Toast.makeText(
                                 context,
-                                "Tersimpan: Download/${outputDirectoryForTitle(title)}/$finalName",
+                                "Tersimpan: Penyimpanan Internal/${outputDirectoryForTitle(title)}/$finalName",
                                 Toast.LENGTH_LONG
                             ).show()
                             onSuccess(finalUri)
@@ -692,7 +692,7 @@ object AppDownloadManager {
         if (continuingCapture) {
             _downloadState.value = existingCapture.copy(
                 fileName = safeName, title = title, progress = 1f, progressPercent = 100,
-                indeterminate = false, statusMessage = "File diterima. Menyimpan ke Download/${outputDirectoryForTitle(title)}..."
+                indeterminate = false, statusMessage = "File diterima. Menyimpan ke Penyimpanan Internal/${outputDirectoryForTitle(title)}..."
             )
         } else {
             _downloadState.value = AppDownloadState(
@@ -718,7 +718,7 @@ object AppDownloadManager {
             try {
                 val total = sourceFile.length()
                 val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectoryForTitle(title))
-                    ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Download/${outputDirectoryForTitle(title)}.")
+                    ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Penyimpanan Internal/${outputDirectoryForTitle(title)}.")
                 pending = output
                 var copied = 0L
                 val signature = ByteArray(512)
@@ -764,11 +764,11 @@ object AppDownloadManager {
                         isDownloading = false, progress = 1f, progressPercent = 100,
                         speedFormatted = "Selesai", bytesDownloadedFormatted = formatBytes(finalSize),
                         indeterminate = false, status = DownloadStatus.COMPLETED,
-                        statusMessage = "File tersimpan di Download/${outputDirectoryForTitle(title)}.",
+                        statusMessage = "File tersimpan di Penyimpanan Internal/${outputDirectoryForTitle(title)}.",
                         downloadedFile = output.file, downloadedUri = uri, downloadedName = finalName
                     )
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Tersimpan: Download/${outputDirectoryForTitle(title)}/$finalName", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Tersimpan: Penyimpanan Internal/${outputDirectoryForTitle(title)}/$finalName", Toast.LENGTH_LONG).show()
                         onSuccess(uri)
                     }
                 }
