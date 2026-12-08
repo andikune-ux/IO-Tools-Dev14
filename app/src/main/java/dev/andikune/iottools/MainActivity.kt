@@ -531,8 +531,8 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                                 text = cat.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                fontSize = 7.sp,
-                                lineHeight = 9.sp,
+                                fontSize = 5.sp,
+                                lineHeight = 6.sp,
                                 maxLines = 3,
                                 softWrap = true
                             )
