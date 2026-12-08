@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +73,9 @@ import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
 import java.util.Locale
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class TeraBoxStage(val title: String, val detail: String)
 
@@ -114,7 +117,16 @@ private const val TERABOX_NETWORK_DIAGNOSTICS_HOOK = """
       if (!relevant) return request;
       return request.then(response => {
         if (!response.ok) report('fetch-http',method,raw,response.status,response.statusText);
-        try { response.clone().text().then(body => { const e=errorText(body); if(e) report('fetch-body',method,raw,response.status,e); }).catch(()=>{}); } catch (_) {}
+        try {
+          const type = String((response.headers && response.headers.get('content-type')) || '').toLowerCase();
+          const length = Number((response.headers && response.headers.get('content-length')) || 0);
+          // Never clone media segments, wasm binaries, or large bodies: a second
+          // copy of the video would double memory use and can crash the WebView.
+          const skipBody = /^(video|audio)\//.test(type) || type.indexOf('octet-stream') >= 0 ||
+            type.indexOf('mp2t') >= 0 || type.indexOf('wasm') >= 0 ||
+            (length > 0 && length > 1500000);
+          if (!skipBody) response.clone().text().then(body => { const e=errorText(body); if(e) report('fetch-body',method,raw,response.status,e); }).catch(()=>{});
+        } catch (_) {}
         return response;
       }, e => { report('fetch-network',method,raw,'network',e && e.message); throw e; });
     };
@@ -128,12 +140,15 @@ private const val TERABOX_NETWORK_DIAGNOSTICS_HOOK = """
         this.addEventListener('loadend',function(){
           try {
             const status=this.status||0;
+            const type=String(this.getResponseHeader('content-type')||'').toLowerCase();
+            const skipBody = this.responseType && this.responseType !== 'text' ||
+              /^(video|audio)\//.test(type) || type.indexOf('octet-stream') >= 0 || type.indexOf('mp2t') >= 0;
             if(status>=400){
               let body=this.statusText||'';
-              try { if(typeof this.responseText==='string') body+=' '+this.responseText.slice(0,1600); } catch(_){}
+              try { if(!skipBody && typeof this.responseText==='string') body+=' '+this.responseText.slice(0,1600); } catch(_){}
               report('xhr-http',this.__nsioMethod,this.__nsioUrl,status,errorText(body)||body);
             } else {
-              let body=''; try { if(typeof this.responseText==='string') body=this.responseText; } catch(_){}
+              let body=''; try { if(!skipBody && typeof this.responseText==='string') body=this.responseText; } catch(_){}
               const e=errorText(body); if(e) report('xhr-body',this.__nsioMethod,this.__nsioUrl,status,e);
             }
             if(status===0) report('xhr-network',this.__nsioMethod,this.__nsioUrl,'network','Permintaan berakhir tanpa respons HTTP.');
@@ -144,6 +159,52 @@ private const val TERABOX_NETWORK_DIAGNOSTICS_HOOK = """
       catch(e){ if(this.__nsioWatch) report('xhr-send',this.__nsioMethod,this.__nsioUrl,'network',e&&e.message); throw e; }
     };
   }
+})();
+""";
+
+private const val TERABOX_FFMPEG_COMPAT_HOOK = """
+(function() {
+  if (window.__nsioFfmpegCompat && window.__nsioFfmpegCompat.installed) return 'already-installed';
+  const state = {
+    installed: true,
+    patched: false,
+    sharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
+    crossOriginIsolated: !!window.crossOriginIsolated
+  };
+  window.__nsioFfmpegCompat = state;
+  // Multithreaded ffmpeg.wasm (core-mt) needs SharedArrayBuffer, which Android
+  // WebView does not expose. Swap the CDN URLs to the single-thread core so the
+  // site's own worker can still merge the HLS segments.
+  if (state.sharedArrayBuffer) return 'native-multithread';
+  if (!window.fetch) return 'no-fetch';
+  const originalFetch = window.fetch;
+  function isCoreWorker(raw) {
+    return String(raw).indexOf('ffmpeg-core.worker.js') >= 0;
+  }
+  function isCoreMt(raw) {
+    return String(raw).indexOf('@ffmpeg/core-mt@') >= 0;
+  }
+  window.fetch = function(input, init) {
+    let raw = '';
+    if (typeof input === 'string') raw = input;
+    else if (input && typeof input.url === 'string') raw = input.url;
+    if (raw && isCoreWorker(raw)) {
+      state.patched = true;
+      return Promise.resolve(new Response(
+        '/* IO Tools: single-thread ffmpeg core does not use this worker. */\nself.onmessage = function () {};',
+        { status: 200, headers: { 'Content-Type': 'text/javascript' } }
+      ));
+    }
+    if (raw && isCoreMt(raw)) {
+      state.patched = true;
+      const mapped = String(raw).split('@ffmpeg/core-mt@').join('@ffmpeg/core@');
+      if (typeof input === 'string') return originalFetch.call(this, mapped, init);
+      try { return originalFetch.call(this, new Request(mapped, input), init); }
+      catch (_) { return originalFetch.call(this, mapped, init); }
+    }
+    return originalFetch.apply(this, arguments);
+  };
+  return 'patched-single-thread';
 })();
 """;
 
@@ -245,6 +306,58 @@ fun TeraBoxDownloaderScreen() {
     val completedStages = remember { mutableStateListOf<Int>() }
     var pageHint by remember { mutableStateOf("Menunggu website dibuka.") }
     var error by remember { mutableStateOf<String?>(null) }
+    var fastDlRequest by remember { mutableStateOf<TeraBoxFastDlRequest?>(null) }
+    var fastDlAutoTried by remember { mutableStateOf(false) }
+    var fastDlNativeActive by remember { mutableStateOf(false) }
+    val fastDlJob = remember { arrayOfNulls<Job>(1) }
+    val nativeScope = rememberCoroutineScope()
+
+    fun startNativeFastDl(auto: Boolean) {
+        val request = fastDlRequest ?: return
+        if (fastDlNativeActive) return
+        fastDlAutoTried = true
+        fastDlNativeActive = true
+        teraBoxDownloadStarted = true
+        error = null
+        pageHint = if (auto) {
+            "FastDL gagal di WebView. Beralih ke unduhan langsung IO Tools tanpa ffmpeg…"
+        } else {
+            "Mengunduh langsung dari server TeraBox tanpa ffmpeg…"
+        }
+        for (stage in 0..1) if (stage !in completedStages) completedStages.add(stage)
+        currentStage = 2
+        val appContext = context.applicationContext
+        AppDownloadManager.beginBlobCapture(appContext, request.fileName, "video/mp4", -1L)
+        fastDlJob[0]?.cancel()
+        fastDlJob[0] = nativeScope.launch {
+            val result = TeraBoxFastDownload.download(appContext, request) { downloaded, _ ->
+                AppDownloadManager.updateBlobCaptureProgress(appContext, request.fileName, downloaded, -1L)
+            }
+            result.fold(
+                onSuccess = { file ->
+                    fastDlNativeActive = false
+                    if (2 !in completedStages) completedStages.add(2)
+                    currentStage = 3
+                    pageHint = "Unduhan langsung selesai. Menyimpan ke Download/IO-Tools…"
+                    AppDownloadManager.startDownloadFromFile(
+                        context = appContext,
+                        sourceFile = file.file,
+                        suggestedFileName = file.fileName,
+                        title = "TeraBox · ${file.fileName}",
+                        mimeType = file.mimeType,
+                        preserveCaptureProgress = true
+                    )
+                },
+                onFailure = { failure ->
+                    fastDlNativeActive = false
+                    val message = failure.message ?: "Unduhan langsung gagal."
+                    error = "Unduhan langsung gagal: $message"
+                    pageHint = "FastDL dan unduhan langsung gagal. Ulangi dari halaman TeraDownloader."
+                    AppDownloadManager.failBlobCapture(appContext, request.fileName, message)
+                }
+            )
+        }
+    }
 
     LaunchedEffect(blobMonitorVersion, webViewVisible) {
         while (webViewVisible) {
@@ -253,11 +366,14 @@ fun TeraBoxDownloaderScreen() {
             ) { diagnostic ->
                 val networkDetails = blobBridges[activeWebView]?.networkDiagnosticSnapshot().orEmpty()
                 if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
-                    error = buildString {
-                        append("FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi.")
-                        if (networkDetails.isNotBlank()) append("\nDiagnostik jaringan:\n").append(networkDetails)
+                    if (!fastDlAutoTried) {
+                        error = buildString {
+                            append("FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi.")
+                            if (networkDetails.isNotBlank()) append("\nDiagnostik jaringan:\n").append(networkDetails)
+                        }
+                        pageHint = if (networkDetails.isNotBlank()) "FastDL gagal. Respons jaringan tercatat untuk menentukan penyebab." else "FastDL gagal; belum ada respons API yang dapat direkam."
+                        if (fastDlRequest != null) startNativeFastDl(auto = true)
                     }
-                    pageHint = if (networkDetails.isNotBlank()) "FastDL gagal. Respons jaringan tercatat untuk menentukan penyebab." else "FastDL gagal; belum ada respons API yang dapat direkam."
                 } else if (diagnostic.orEmpty().contains("Blob", true) &&
                     diagnostic.orEmpty().contains("gagal", true)
                 ) {
@@ -266,7 +382,7 @@ fun TeraBoxDownloaderScreen() {
             }
             blobBridges.values.toList().forEach { bridge ->
                 val file = bridge.completedFile
-                if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath)) {
+                if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath) && !fastDlAutoTried) {
                     val mime = bridge.mimeType.substringBefore(';').lowercase(Locale.ROOT)
                     val extension = when (mime) {
                         "video/mp4" -> "mp4"; "video/webm" -> "webm"; "video/quicktime" -> "mov"
@@ -318,7 +434,13 @@ fun TeraBoxDownloaderScreen() {
         val detected = when {
             host == "teradownloader.com" && normalizedPath == "/id" -> 0
             host == "teradownloader.com" && normalizedPath.startsWith("/download") -> 1
-            host == "fastdl.teradownloader.com" -> 2
+            host == "fastdl.teradownloader.com" -> {
+                TeraBoxFastDownload.decodeFastDlUrl(rawUrl.orEmpty())?.let { request ->
+                    if (fastDlRequest?.fastDlUrl != request.fastDlUrl) fastDlAutoTried = false
+                    fastDlRequest = request
+                }
+                2
+            }
             else -> {
                 if (host == "play.terafile.workers.dev") {
                     pageHint = "Server sedang menyiapkan sumber file. Menunggu tombol unduhan akhir."
@@ -363,6 +485,11 @@ fun TeraBoxDownloaderScreen() {
         error = null
         teraBoxDownloadStarted = false
         handledBlobFiles.clear()
+        fastDlJob[0]?.cancel()
+        fastDlJob[0] = null
+        fastDlRequest = null
+        fastDlAutoTried = false
+        fastDlNativeActive = false
         webViewVisible = true
         pageReady = false
         pageLoading = true
@@ -537,6 +664,7 @@ fun TeraBoxDownloaderScreen() {
             }
             target.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    view?.evaluateJavascript(TERABOX_FFMPEG_COMPAT_HOOK, null)
                     view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
                     if (view === activeWebView) {
                         pageLoading = true
@@ -547,6 +675,7 @@ fun TeraBoxDownloaderScreen() {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    view?.evaluateJavascript(TERABOX_FFMPEG_COMPAT_HOOK, null)
                     view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
                     view?.evaluateJavascript(TERABOX_BLOB_CAPTURE_HOOK, null)
                     view?.evaluateJavascript("(document.body ? document.body.innerText : '').slice(0, 5000)") { rawText ->
@@ -681,6 +810,17 @@ fun TeraBoxDownloaderScreen() {
 
         configurePage(webView)
         onDispose {
+            fastDlJob[0]?.cancel()
+            fastDlJob[0] = null
+            if (fastDlNativeActive) {
+                fastDlRequest?.let { request ->
+                    AppDownloadManager.failBlobCapture(
+                        context.applicationContext,
+                        request.fileName,
+                        "Unduhan langsung dibatalkan karena layar ditutup."
+                    )
+                }
+            }
             webViews.toList().forEach { page ->
                 page.stopLoading()
                 page.setDownloadListener(null)
@@ -754,6 +894,27 @@ fun TeraBoxDownloaderScreen() {
                             color = TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+                    fastDlRequest?.let { request ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Unduhan langsung: ${request.fileName}",
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                if (fastDlNativeActive) "Mengunduh segmen video tanpa ffmpeg…"
+                                else "Gunakan tombol ini jika FastDL di WebView gagal menyiapkan file.",
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedButton(
+                                onClick = { startNativeFastDl(false) },
+                                enabled = !fastDlNativeActive
+                            ) {
+                                Text(if (fastDlNativeActive) "Unduhan langsung berjalan…" else "Unduh langsung (native)")
+                            }
+                        }
                     }
                 }
                 error?.let { Text(it, color = AccentRose, style = MaterialTheme.typography.bodySmall) }
