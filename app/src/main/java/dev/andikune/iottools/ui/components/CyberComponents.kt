@@ -145,10 +145,10 @@ private fun isToolkitProStyledActionLabel(text: String): Boolean {
 /** Matte-white background shared by the explicitly approved Toolkit Pro actions. */
 @Composable
 fun toolkitActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
-    containerColor = Color(0xFFF2F0E9),
-    contentColor = Color(0xFF29292D),
-    disabledContainerColor = Color(0xFFF2F0E9),
-    disabledContentColor = Color(0xFF77766F)
+    containerColor = Color(0xFFC7D2C9),
+    contentColor = Color(0xFF303A33),
+    disabledContainerColor = Color(0xFFAEBBB1),
+    disabledContentColor = Color(0xFF68736B)
 )
 
 /**
@@ -165,8 +165,8 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (enabled) Color(0xFF29292D) else Color(0xFF77766F),
-        fontWeight = FontWeight.SemiBold,
+        color = if (enabled) Color(0xFF303A33) else Color(0xFF68736B),
+        fontWeight = FontWeight.Bold,
         letterSpacing = 0.1.sp
     )
 }
