@@ -86,6 +86,28 @@ object AppDownloadManager {
             .build()
     }
 
+    /**
+     * Maps each downloader's title to its own public media directory.
+     * MediaStoreSaver places this under Download/IO Tools on Android 10+.
+     */
+    internal fun outputDirectoryForTitle(title: String): String {
+        val normalized = title.substringBefore(" ·").trim().lowercase()
+        val folder = when {
+            normalized.contains("tiktok") -> "TikTok"
+            normalized.contains("whatsapp") || normalized.contains("swhatsapp") -> "SWhatsApp"
+            normalized.contains("youtube") -> "YouTube"
+            normalized.contains("instagram") -> "Instagram"
+            normalized.contains("terabox") -> "TeraBox"
+            normalized.contains("uc drive") || normalized.contains("uc browser") -> "UC Browser"
+            normalized.contains("facebook") -> "Facebook"
+            normalized.contains("twitter") || normalized.contains("x downloader") -> "X"
+            normalized.contains("telegram") -> "Telegram"
+            normalized.contains("pembaruan") || normalized.contains("update") -> "Pembaruan Aplikasi"
+            else -> "Lainnya"
+        }
+        return "IO Tools/$folder"
+    }
+
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
@@ -485,7 +507,8 @@ object AppDownloadManager {
                     val output = MediaStoreSaver.beginDownload(
                         context = context,
                         fileName = safeName,
-                        mimeType = expectedMime
+                        mimeType = expectedMime,
+                        subDirectory = outputDirectoryForTitle(title)
                     ) ?: throw IllegalStateException(
                         "Tidak dapat membuat file tujuan. Periksa izin penyimpanan dan ruang kosong."
                     )
@@ -579,7 +602,7 @@ object AppDownloadManager {
                             bytesDownloadedFormatted = formatBytes(finalSize),
                             indeterminate = false,
                             status = DownloadStatus.COMPLETED,
-                            statusMessage = "File tersimpan di folder Download/IO-Tools.",
+                            statusMessage = "File tersimpan di Download/${outputDirectoryForTitle(title)}.",
                             downloadedFile = output.file,
                             downloadedUri = finalUri,
                             downloadedName = finalName
@@ -590,7 +613,7 @@ object AppDownloadManager {
                         if (activeDownloadId == downloadId) {
                             Toast.makeText(
                                 context,
-                                "Tersimpan: Download/IO-Tools/$finalName",
+                                "Tersimpan: Download/${outputDirectoryForTitle(title)}/$finalName",
                                 Toast.LENGTH_LONG
                             ).show()
                             onSuccess(finalUri)
@@ -669,7 +692,7 @@ object AppDownloadManager {
         if (continuingCapture) {
             _downloadState.value = existingCapture.copy(
                 fileName = safeName, title = title, progress = 1f, progressPercent = 100,
-                indeterminate = false, statusMessage = "File diterima. Menyimpan ke Download/IO-Tools..."
+                indeterminate = false, statusMessage = "File diterima. Menyimpan ke Download/${outputDirectoryForTitle(title)}..."
             )
         } else {
             _downloadState.value = AppDownloadState(
@@ -694,8 +717,8 @@ object AppDownloadManager {
             var pending: MediaStoreSaver.PendingOutput? = null
             try {
                 val total = sourceFile.length()
-                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType)
-                    ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Download/IO-Tools.")
+                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectoryForTitle(title))
+                    ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Download/${outputDirectoryForTitle(title)}.")
                 pending = output
                 var copied = 0L
                 val signature = ByteArray(512)
@@ -741,11 +764,11 @@ object AppDownloadManager {
                         isDownloading = false, progress = 1f, progressPercent = 100,
                         speedFormatted = "Selesai", bytesDownloadedFormatted = formatBytes(finalSize),
                         indeterminate = false, status = DownloadStatus.COMPLETED,
-                        statusMessage = "File tersimpan di folder Download/IO-Tools.",
+                        statusMessage = "File tersimpan di Download/${outputDirectoryForTitle(title)}.",
                         downloadedFile = output.file, downloadedUri = uri, downloadedName = finalName
                     )
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Tersimpan: Download/IO-Tools/$finalName", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Tersimpan: Download/${outputDirectoryForTitle(title)}/$finalName", Toast.LENGTH_LONG).show()
                         onSuccess(uri)
                     }
                 }
