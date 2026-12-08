@@ -56,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -323,11 +324,7 @@ fun TeraBoxDownloaderScreen() {
         fastDlNativeActive = true
         teraBoxDownloadStarted = true
         error = null
-        pageHint = if (auto) {
-            "FastDL gagal di WebView. Beralih ke unduhan langsung IO Tools tanpa ffmpeg…"
-        } else {
-            "Mengunduh langsung dari server TeraBox tanpa ffmpeg…"
-        }
+        pageHint = "Sumber FastDL terdeteksi. Mengunduh otomatis tanpa ffmpeg…"
         for (stage in 0..1) if (stage !in completedStages) completedStages.add(stage)
         currentStage = 2
         val appContext = context.applicationContext
@@ -370,13 +367,13 @@ fun TeraBoxDownloaderScreen() {
             ) { diagnostic ->
                 val networkDetails = blobBridges[activeWebView]?.networkDiagnosticSnapshot().orEmpty()
                 if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
+                    // Native path is started as soon as FastDL URL is decoded.
+                    // This block only captures extra diagnostics; it should not start a second download.
                     if (!fastDlAutoTried) {
                         error = buildString {
-                            append("FastDL melaporkan kegagalan saat menyiapkan unduhan. File belum diterima aplikasi.")
+                            append("FastDL melaporkan kegagalan saat menyiapkan unduhan.")
                             if (networkDetails.isNotBlank()) append("\nDiagnostik jaringan:\n").append(networkDetails)
                         }
-                        pageHint = if (networkDetails.isNotBlank()) "FastDL gagal. Respons jaringan tercatat untuk menentukan penyebab." else "FastDL gagal; belum ada respons API yang dapat direkam."
-                        if (fastDlRequest != null) startNativeFastDl(auto = true)
                     }
                 } else if (diagnostic.orEmpty().contains("Blob", true) &&
                     diagnostic.orEmpty().contains("gagal", true)
@@ -386,7 +383,7 @@ fun TeraBoxDownloaderScreen() {
             }
             blobBridges.values.toList().forEach { bridge ->
                 val file = bridge.completedFile
-                if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath) && !fastDlAutoTried) {
+                if (file != null && file.isFile && handledBlobFiles.add(file.absolutePath) && !fastDlAutoTried && !fastDlNativeActive) {
                     val mime = bridge.mimeType.substringBefore(';').lowercase(Locale.ROOT)
                     val extension = when (mime) {
                         "video/mp4" -> "mp4"; "video/webm" -> "webm"; "video/quicktime" -> "mov"
@@ -464,9 +461,17 @@ fun TeraBoxDownloaderScreen() {
         }
         currentStage = detected
         pageHint = when (detected) {
-            0 -> "Website TeraDownloader terbuka. Tautan akan diisikan ke kolom website."
-            1 -> "TeraDownloader sedang memproses tautan dan menyiapkan hasil."
-            else -> "FastDL aktif. Tekan Start Download, tunggu, lalu tekan Download Now."
+            0 -> "Website TeraDownloader terbuka. Tautan sedang diisikan otomatis…"
+            1 -> "TeraDownloader sedang memproses tautan dan menyiapkan hasil…"
+            else -> if (fastDlNativeActive || fastDlAutoTried) {
+                "Sumber FastDL terdeteksi. Mengunduh otomatis…"
+            } else {
+                "Sumber FastDL terdeteksi. Menyiapkan unduhan otomatis…"
+            }
+        }
+        // Native-first auto download: once FastDL manifest is decoded, start immediately.
+        if (detected == 2 && fastDlRequest != null && !fastDlNativeActive && !fastDlAutoTried) {
+            startNativeFastDl(auto = true)
         }
     }
 
@@ -499,7 +504,7 @@ fun TeraBoxDownloaderScreen() {
         fastDlAutoTried = false
         fastDlNativeActive = false
         webViewVisible = true
-        controlsExpanded = true
+        controlsExpanded = false
         pageReady = false
         pageLoading = true
         canGoBack = false
@@ -693,7 +698,15 @@ fun TeraBoxDownloaderScreen() {
                             pageHint = "FastDL gagal sebelum file diteruskan ke pengelola unduhan."
                         }
                     }
-                    if (view === activeWebView) updateStage(url, true)
+                    if (view === activeWebView) {
+                        updateStage(url, true)
+                        // Native-first: once FastDL is detected, start download automatically
+                        // in background (no manual "Start Download"/"Download Now" clicks).
+                        val readyRequest = fastDlRequest
+                        if (readyRequest != null && !fastDlNativeActive && !fastDlAutoTried) {
+                            startNativeFastDl(true)
+                        }
+                    }
                     if (view === activeWebView && view === webView &&
                         url?.let { runCatching { android.net.Uri.parse(it).path.orEmpty().trimEnd('/') == "/id" }.getOrDefault(false) } == true
                     ) {
@@ -716,10 +729,26 @@ fun TeraBoxDownloaderScreen() {
                             })();
                         """.trimIndent()
                         view?.evaluateJavascript(fillScript) { result ->
-                            pageHint = if (result?.contains("filled") == true) {
-                                "Tautan sudah diisikan. Tekan tombol proses pada website untuk melanjutkan."
+                            if (result?.contains("filled") == true) {
+                                pageHint = "Tautan diisikan otomatis. Sistem melanjutkan proses unduhan…"
+                                // Auto-submit the site's own process/download action.
+                                view?.evaluateJavascript(
+                                    """
+                                    (function() {
+                                      const buttons = Array.from(document.querySelectorAll('button,input[type=button],input[type=submit],a[role=button]'))
+                                        .filter(b => !b.disabled && b.getClientRects().length);
+                                      const target = buttons.find(b => /download|unduh|process|proses|start|lanjut|get link|result/i.test(
+                                        [b.innerText, b.textContent, b.value, b.getAttribute('aria-label')].join(' ')
+                                      ));
+                                      if (!target) return 'not-found';
+                                      target.click();
+                                      return 'clicked';
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
                             } else {
-                                "Website terbuka. Masukkan tautan TeraBox pada kolom website, lalu mulai proses."
+                                pageHint = "Website terbuka. Jika kolom tidak terisi otomatis, sistem akan mencoba lagi."
                             }
                         }
                     }
@@ -882,7 +911,7 @@ fun TeraBoxDownloaderScreen() {
                             colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = Color.Black)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
-                            Text(" Buka WebView")
+                            Text(" Proses otomatis")
                         }
                     }
                 } else {
@@ -942,28 +971,14 @@ fun TeraBoxDownloaderScreen() {
                             overflow = TextOverflow.Ellipsis
                         )
                         fastDlRequest?.let { request ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = { startNativeFastDl(false) },
-                                    enabled = !fastDlNativeActive,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(if (fastDlNativeActive) "Mengunduh…" else "Unduh native")
-                                }
-                                Text(
-                                    if (fastDlNativeActive) "Mengunduh segmen video tanpa ffmpeg…"
-                                    else request.fileName,
-                                    color = TextSecondary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            Text(
+                                if (fastDlNativeActive) "Mengunduh otomatis: ${request.fileName}"
+                                else "Sumber terdeteksi: ${request.fileName}",
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -978,32 +993,16 @@ fun TeraBoxDownloaderScreen() {
                 }
             }
         }
-        if (webViewVisible) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))) {
-                AndroidView(factory = { webContainer }, modifier = Modifier.fillMaxSize())
-                if (pageLoading) {
-                    TeraBoxWebViewSkeleton()
-                } else if (!pageReady && error != null) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(SlateElevated).padding(18.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Halaman gagal dimuat. Periksa pesan kesalahan di atas, lalu tekan Muat ulang.", color = TextSecondary)
-                    }
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SlateElevated),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Halaman WebView akan tampil setelah link TeraBox dibuka.", color = TextSecondary)
-            }
-        }
+        // WebView stays attached and active in the background so the site's JS
+        // keeps running, but it is not shown to the user: the app drives the flow.
+        AndroidView(
+            factory = { webContainer },
+            modifier = Modifier.size(1.dp).alpha(0f)
+        )
         DownloadProgressCard()
         if (!webViewVisible) {
             Text(
-                "Jika Cloudflare meminta CAPTCHA atau verifikasi manusia, selesaikan langsung di halaman WebView. IO Tools tidak melewati verifikasi tersebut.",
+                "Proses unduhan berjalan otomatis. Jika situs meminta verifikasi manusia, sistem akan menampilkan halaman WebView.",
                 color = AccentEmerald,
                 style = MaterialTheme.typography.bodySmall
             )
