@@ -30,12 +30,15 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.andikune.iottools.tools.common.AppDownloadManager
@@ -81,6 +86,7 @@ fun UcBrowserDownloaderScreen() {
 
     var shareLink by remember { mutableStateOf("") }
     var passcode by remember { mutableStateOf("") }
+    var showPasscode by remember { mutableStateOf(false) }
     var client by remember { mutableStateOf<UcDriveClient?>(null) }
     var pwdId by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<UcDriveEntry>>(emptyList()) }
@@ -320,8 +326,16 @@ fun UcBrowserDownloaderScreen() {
         CyberTerminalHeader(
             title = "UC BROWSER DOWNLOADER",
             subtitle = "UC Drive publik tanpa login dan unduh tautan langsung",
-            statusText = if (isOwnActiveDownload || isDownloadingQueue) "DOWNLOADING" else "READY",
-            statusColor = Color(0xFF9DCDBF)
+            statusText = when {
+                isResolving -> "LOADING"
+                isDownloadingQueue -> "QUEUED"
+                isOwnActiveDownload && globalDownload.status == DownloadStatus.CONNECTING -> "CONNECTING"
+                isOwnActiveDownload -> "DOWNLOADING"
+                isOwnCompleted -> "COMPLETED"
+                isOwnError -> "FAILED"
+                else -> "READY"
+            },
+            statusColor = if (isOwnError) MaterialTheme.colorScheme.error else Color(0xFF9DCDBF)
         )
 
         Row(
@@ -372,7 +386,17 @@ fun UcBrowserDownloaderScreen() {
                     CyberTextField(
                         value = passcode,
                         onValueChange = { passcode = it },
-                        label = "Kode akses (jika diminta)"
+                        label = "Kode akses (jika diminta)",
+                        visualTransformation = if (showPasscode) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPasscode = !showPasscode }) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = if (showPasscode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showPasscode) "Sembunyikan kode akses" else "Tampilkan kode akses",
+                                    tint = TextSecondary
+                                )
+                            }
+                        }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
