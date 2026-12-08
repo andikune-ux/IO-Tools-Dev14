@@ -7,6 +7,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +123,15 @@ fun UcBrowserDownloaderScreen() {
     val isOwnActiveDownload = isOwnDownload && globalDownload.isDownloading
     val isOwnCompleted = isOwnDownload && globalDownload.status == DownloadStatus.COMPLETED
     val isOwnError = isOwnDownload && globalDownload.status == DownloadStatus.ERROR
+
+    LaunchedEffect(Unit) {
+        if (shareLink.isBlank()) {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val copied = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+            if (UcDriveClient.parseShareId(copied) != null) shareLink = copied
+        }
+    }
 
     fun pasteText(onValue: (String) -> Unit) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -348,17 +359,27 @@ fun UcBrowserDownloaderScreen() {
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().background(SlateElevated, RoundedCornerShape(12.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TextButton(
-                onClick = { mode = UcDownloaderMode.UC_DRIVE },
+            Box(
                 modifier = Modifier.weight(1f)
-            ) { Text(if (mode == UcDownloaderMode.UC_DRIVE) "✓ UC Drive" else "UC Drive") }
-            TextButton(
-                onClick = { mode = UcDownloaderMode.DIRECT },
+                    .background(if (mode == UcDownloaderMode.UC_DRIVE) Color(0xFF9DCDBF).copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(9.dp))
+                    .clickable { mode = UcDownloaderMode.UC_DRIVE }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (mode == UcDownloaderMode.UC_DRIVE) "✓ UC Drive" else "UC Drive", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            }
+            Box(
                 modifier = Modifier.weight(1f)
-            ) { Text(if (mode == UcDownloaderMode.DIRECT) "✓ Link langsung" else "Link langsung") }
+                    .background(if (mode == UcDownloaderMode.DIRECT) Color(0xFF9DCDBF).copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(9.dp))
+                    .clickable { mode = UcDownloaderMode.DIRECT }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (mode == UcDownloaderMode.DIRECT) "✓ Link langsung" else "Link langsung", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            }
         }
 
         if (mode == UcDownloaderMode.UC_DRIVE) {
