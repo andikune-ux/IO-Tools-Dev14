@@ -27,20 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import dev.andikune.iottools.R
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -139,24 +128,8 @@ fun CyberTerminalHeader(
 }
 
 /**
- * Matte action-button palette. Each label gets its own stable word-color
- * combination; spaces and punctuation stay attached to their words.
- */
-private fun actionWordColor(seed: Int, wordIndex: Int): Color {
-    // Normalize the text hash before converting to Float. Multiplying an arbitrary
-    // Int hash by a Float first loses precision and can collapse distinct word hues.
-    val baseHue = Math.floorMod(seed, 360).toFloat()
-    val hue = (baseHue + wordIndex * 137.508f) % 360f
-    return Color.hsv(hue, 0.56f, 0.88f)
-}
-
-private val ActionButtonFont = FontFamily(
-    Font(R.font.titan_one, weight = FontWeight.Bold)
-)
-
-/**
- * Every complete word receives its own matte multi-color blend.
- * The gradient is scoped to the word span, never to individual letters.
+ * Calm, consistent label styling for the explicitly approved Toolkit Pro actions.
+ * The button surface supplies the matte-white background; labels stay charcoal.
  */
 private fun isToolkitProStyledActionLabel(text: String): Boolean {
     val label = text.trim().uppercase()
@@ -179,8 +152,8 @@ fun toolkitActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
 )
 
 /**
- * Applies the approved Toolkit Pro label palette only to the explicitly
- * approved action types. Other labels retain standard Material button text.
+ * Uses a single readable charcoal color instead of per-word gradients.
+ * Other labels retain their existing Material styling.
  */
 @Composable
 fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
@@ -189,50 +162,11 @@ fun CyberActionButtonLabel(text: String, enabled: Boolean = true) {
         return
     }
 
-    val seed = text.hashCode() and Int.MAX_VALUE
-    val glowBlurRadius = with(LocalDensity.current) { 1.5.dp.toPx() }
-    val styled = buildAnnotatedString {
-        val subtleBlackGlow = Shadow(
-            color = Color.Black.copy(alpha = 0.92f),
-            offset = Offset.Zero,
-            blurRadius = glowBlurRadius
-        )
-        val words = Regex("\\S+").findAll(text).toList()
-        var cursor = 0
-        words.forEachIndexed { index, match ->
-            if (match.range.first > cursor) append(text.substring(cursor, match.range.first))
-            val wordColor = actionWordColor(seed, index)
-            val wordBrush = Brush.horizontalGradient(
-                colors = listOf(
-                    wordColor,
-                    actionWordColor(seed, index + 1),
-                    actionWordColor(seed, index + 2)
-                )
-            )
-            val wordStyle = if (words.size == 1) {
-                SpanStyle(
-                    brush = if (enabled) wordBrush else Brush.horizontalGradient(listOf(TextMuted, TextMuted)),
-                    fontFamily = ActionButtonFont,
-                    fontWeight = FontWeight.Normal,
-                    shadow = subtleBlackGlow
-                )
-            } else {
-                SpanStyle(
-                    color = if (enabled) wordColor else TextMuted,
-                    fontFamily = ActionButtonFont,
-                    fontWeight = FontWeight.Normal,
-                    shadow = subtleBlackGlow
-                )
-            }
-            withStyle(wordStyle) { append(match.value) }
-            cursor = match.range.last + 1
-        }
-        if (cursor < text.length) append(text.substring(cursor))
-    }
     Text(
-        text = styled,
-        style = MaterialTheme.typography.labelLarge.copy(fontFamily = ActionButtonFont),
-        fontWeight = FontWeight.Normal,
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (enabled) Color(0xFF29292D) else Color(0xFF77766F),
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.1.sp
     )
 }
