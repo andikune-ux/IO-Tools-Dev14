@@ -132,18 +132,19 @@ object MediaStoreSaver {
         context: Context,
         fileName: String,
         mimeType: String,
-        subDirectory: String = "IO-Tools"
+        subDirectory: String = "IO Tools/Lainnya"
     ): PendingOutput? {
         val safeSubDirectory = sanitizeSubDirectory(subDirectory)
+        val baseDirectory = if (isIoToolsRootDirectory(safeSubDirectory)) "" else Environment.DIRECTORY_DOWNLOADS
         if (Build.VERSION.SDK_INT >= 29) {
             val safeName = uniqueName(
                 context,
                 fileName,
-                Environment.DIRECTORY_DOWNLOADS,
+                baseDirectory,
                 safeSubDirectory,
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI
             )
-            val relative = "${Environment.DIRECTORY_DOWNLOADS}/$safeSubDirectory"
+            val relative = joinRelativePath(baseDirectory, safeSubDirectory)
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
@@ -161,7 +162,7 @@ object MediaStoreSaver {
         }
 
         val file = createLegacyFile(
-            Environment.DIRECTORY_DOWNLOADS,
+            baseDirectory,
             safeSubDirectory,
             fileName
         ) ?: return null
@@ -221,12 +222,13 @@ object MediaStoreSaver {
         subDirectory: String
     ): PendingOutput? {
         val safeSubDirectory = sanitizeSubDirectory(subDirectory)
+        val effectiveBaseDirectory = if (isIoToolsRootDirectory(safeSubDirectory)) "" else baseDirectory
         if (Build.VERSION.SDK_INT >= 29) {
-            val safeName = uniqueName(context, fileName, baseDirectory, safeSubDirectory, collection)
+            val safeName = uniqueName(context, fileName, effectiveBaseDirectory, safeSubDirectory, collection)
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$baseDirectory/$safeSubDirectory")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, joinRelativePath(effectiveBaseDirectory, safeSubDirectory))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = runCatching { context.contentResolver.insert(collection, values) }.getOrNull() ?: return null
@@ -238,7 +240,7 @@ object MediaStoreSaver {
             return PendingOutput(uri, out, null, true, context)
         }
 
-        val file = createLegacyFile(baseDirectory, safeSubDirectory, fileName) ?: return null
+        val file = createLegacyFile(effectiveBaseDirectory, safeSubDirectory, fileName) ?: return null
         return runCatching {
             PendingOutput(Uri.fromFile(file), FileOutputStream(file), file, false, context)
         }.onFailure { file.delete() }.getOrNull()
@@ -375,6 +377,14 @@ object MediaStoreSaver {
             null
         )?.use { it.count > 0 } ?: false
     }.getOrNull()
+
+    private fun isIoToolsRootDirectory(path: String): Boolean =
+        path.equals("IO Tools", ignoreCase = true) || path.startsWith("IO Tools/", ignoreCase = true)
+
+    private fun joinRelativePath(baseDirectory: String, subDirectory: String): String =
+        listOf(baseDirectory.trim('/'), subDirectory.trim('/'))
+            .filter { it.isNotBlank() }
+            .joinToString("/")
 
     private fun sanitizeSubDirectory(raw: String): String {
         val parts = raw.replace('\\', '/').split('/')
