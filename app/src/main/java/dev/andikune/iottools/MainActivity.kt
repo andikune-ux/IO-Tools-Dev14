@@ -453,19 +453,19 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                     tonalElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(76.dp)
+                        .height(92.dp)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(cat.color.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -473,18 +473,33 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                                 imageVector = cat.icon,
                                 contentDescription = cat.label,
                                 tint = cat.color,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
-                        Text(
-                            text = cat.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            maxLines = 2
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 2
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = cat.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
