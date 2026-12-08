@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,14 +13,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,65 +58,217 @@ import dev.andikune.iottools.ui.theme.SlateCanvas
 import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private enum class UcDownloaderMode { UC_DRIVE, DIRECT }
 
 @Composable
 fun UcBrowserDownloaderScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val globalDownload by AppDownloadManager.downloadState.collectAsState()
-    var link by remember { mutableStateOf("") }
-    var fileName by remember { mutableStateOf("") }
-    var isChecking by remember { mutableStateOf(false) }
-    var checkedUrl by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var mode by remember { mutableStateOf(UcDownloaderMode.UC_DRIVE) }
 
-    val isOwnDownload = globalDownload.title.startsWith("UC Browser ·")
+    var shareLink by remember { mutableStateOf("") }
+    var passcode by remember { mutableStateOf("") }
+    var client by remember { mutableStateOf<UcDriveClient?>(null) }
+    var pwdId by remember { mutableStateOf<String?>(null) }
+    var entries by remember { mutableStateOf<List<UcDriveEntry>>(emptyList()) }
+    var folderStack by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var recursiveMode by remember { mutableStateOf(false) }
+    var isResolving by remember { mutableStateOf(false) }
+    var isDownloadingQueue by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var queueSummary by remember { mutableStateOf<String?>(null) }
+
+    var directLink by remember { mutableStateOf("") }
+    var directFileName by remember { mutableStateOf("") }
+    var isCheckingDirect by remember { mutableStateOf(false) }
+    var directMessage by remember { mutableStateOf<String?>(null) }
+
+    val isOwnDownload = globalDownload.title.startsWith("UC Drive ·") ||
+        globalDownload.title.startsWith("UC Browser ·")
     val isOwnActiveDownload = isOwnDownload && globalDownload.isDownloading
     val isOwnCompleted = isOwnDownload && globalDownload.status == DownloadStatus.COMPLETED
     val isOwnError = isOwnDownload && globalDownload.status == DownloadStatus.ERROR
 
-    fun pasteLink() {
+    fun pasteText(onValue: (String) -> Unit) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val copied = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
             ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
         if (copied.isBlank()) {
             Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
         } else {
-            link = copied
-            checkedUrl = null
-            message = null
+            onValue(copied)
         }
     }
 
-    fun checkAndDownload() {
-        val normalized = UcBrowserDownloadService.normalizeDownloadUrl(link)
+    fun loadShare() {
+        if (isResolving || isDownloadingQueue) return
+        isResolving = true
+        message = "Menghubungkan ke UC Drive dan membaca folder..."
+        queueSummary = null
+        selectedIds = emptySet()
+        recursiveMode = false
+        scope.launch {
+            try {
+                val freshClient = UcDriveClient()
+                val listing = freshClient.openShare(shareLink, passcode)
+                client = freshClient
+                pwdId = listing.pwdId
+                folderStack = emptyList()
+                entries = listing.entries
+                message = "Folder berhasil dibaca. Pilih video yang ingin diunduh."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Gagal membaca tautan UC Drive."
+                client = null
+                pwdId = null
+                entries = emptyList()
+            } finally {
+                isResolving = false
+            }
+        }
+    }
+
+    fun loadFolder(folderId: String, folderName: String) {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        if (isResolving) return
+        isResolving = true
+        message = "Membaca isi folder..."
+        scope.launch {
+            try {
+                entries = activeClient.listFolder(activePwdId, folderId)
+                folderStack = folderStack + (folderId to folderName)
+                selectedIds = emptySet()
+                recursiveMode = false
+                message = "Folder dibuka."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Folder tidak dapat dibaca."
+            } finally {
+                isResolving = false
+            }
+        }
+    }
+
+    fun goBackFolder() {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        if (isResolving || folderStack.isEmpty()) return
+        val nextStack = folderStack.dropLast(1)
+        val targetId = nextStack.lastOrNull()?.first ?: "0"
+        isResolving = true
+        scope.launch {
+            try {
+                entries = activeClient.listFolder(activePwdId, targetId)
+                folderStack = nextStack
+                selectedIds = emptySet()
+                recursiveMode = false
+                message = "Kembali ke folder sebelumnya."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Tidak dapat kembali ke folder."
+            } finally {
+                isResolving = false
+            }
+        }
+    }
+
+    fun scanSubfolders() {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        if (isResolving || isDownloadingQueue) return
+        val startFolder = folderStack.lastOrNull()?.first ?: "0"
+        isResolving = true
+        message = "Memindai video di folder dan seluruh subfolder..."
+        scope.launch {
+            try {
+                val videos = activeClient.listAllVideos(activePwdId, startFolder)
+                entries = videos
+                selectedIds = videos.map { it.fid }.toSet()
+                recursiveMode = true
+                message = videos.size.toString() + " video ditemukan termasuk subfolder."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Pemindaian subfolder gagal."
+            } finally {
+                isResolving = false
+            }
+        }
+    }
+
+    fun downloadSelected() {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        val chosen = entries.filter { !it.isDirectory && it.fid in selectedIds }
+        if (chosen.isEmpty() || isDownloadingQueue || globalDownload.isDownloading) return
+        isDownloadingQueue = true
+        queueSummary = null
+        scope.launch {
+            var completed = 0
+            val failures = ArrayList<String>()
+            chosen.forEachIndexed { index, item ->
+                try {
+                    message = "Menyiapkan " + (index + 1) + "/" + chosen.size + ": " + item.fileName
+                    val info = activeClient.getDownloadInfo(activePwdId, item.fid, passcode)
+                    val name = info.fileName.ifBlank { item.fileName }
+                    val mime = UcDriveClient.mimeTypeForFileName(name)
+                    val validation = AppDownloadManager.validateDirectFile(info.url, mime)
+                    validation.getOrElse { throw it }
+                    val title = "UC Drive · " + (index + 1) + "/" + chosen.size + " · " + name
+                    AppDownloadManager.startDownload(
+                        context = context,
+                        directUrl = info.url,
+                        suggestedFileName = name,
+                        title = title,
+                        mimeType = mime
+                    )
+                    val finalState = AppDownloadManager.downloadState.first {
+                        it.title == title &&
+                            (it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.ERROR)
+                    }
+                    if (finalState.status == DownloadStatus.COMPLETED) {
+                        completed++
+                    } else {
+                        failures += name + ": " + (finalState.errorMessage ?: "unduhan gagal")
+                    }
+                } catch (failure: Exception) {
+                    failures += item.fileName + ": " + (failure.message ?: "gagal")
+                }
+            }
+            queueSummary = completed.toString() + " dari " + chosen.size + " video berhasil diunduh." +
+                if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else ""
+            message = queueSummary
+            isDownloadingQueue = false
+        }
+    }
+
+    fun checkAndDownloadDirect() {
+        val normalized = UcBrowserDownloadService.normalizeDownloadUrl(directLink)
         if (normalized == null) {
-            message = "Masukkan tautan HTTPS publik yang valid."
+            directMessage = "Masukkan tautan HTTPS publik yang valid."
             return
         }
-        isChecking = true
-        message = "Memeriksa tautan dan memastikan server mengirim file..."
-        checkedUrl = null
+        isCheckingDirect = true
+        directMessage = "Memeriksa tautan dan memastikan server mengirim file..."
         scope.launch {
             val mime = UcBrowserDownloadService.mimeTypeForUrl(normalized)
             val result = AppDownloadManager.validateDirectFile(normalized, mime)
-            isChecking = false
+            isCheckingDirect = false
             result.onSuccess {
-                checkedUrl = normalized
-                message = "Tautan siap diunduh."
-                val resolvedName = fileName.trim().ifBlank {
+                val resolvedName = directFileName.trim().ifBlank {
                     UcBrowserDownloadService.fileNameFromUrl(normalized)
                 }
                 AppDownloadManager.startDownload(
                     context = context,
                     directUrl = normalized,
                     suggestedFileName = resolvedName,
-                    title = "UC Browser · $resolvedName",
+                    title = "UC Browser · " + resolvedName,
                     mimeType = mime
                 )
+                directMessage = "Tautan siap diunduh."
             }.onFailure { failure ->
-                message = failure.message ?: "Tautan tidak dapat digunakan sebagai file unduhan."
+                directMessage = failure.message ?: "Tautan tidak dapat digunakan sebagai file unduhan."
             }
         }
     }
@@ -114,93 +277,303 @@ fun UcBrowserDownloaderScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(SlateCanvas)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         CyberTerminalHeader(
             title = "UC BROWSER DOWNLOADER",
-            subtitle = "Unduh file dari tautan langsung dengan pengelola unduhan",
-            statusText = if (isOwnActiveDownload) "DOWNLOADING" else "READY",
+            subtitle = "UC Drive publik tanpa login dan unduh tautan langsung",
+            statusText = if (isOwnActiveDownload || isDownloadingQueue) "DOWNLOADING" else "READY",
             statusColor = Color(0xFF9DCDBF)
         )
 
-        Card(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = SlateElevated)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            TextButton(
+                onClick = { mode = UcDownloaderMode.UC_DRIVE },
+                modifier = Modifier.weight(1f)
+            ) { Text(if (mode == UcDownloaderMode.UC_DRIVE) "✓ UC Drive" else "UC Drive") }
+            TextButton(
+                onClick = { mode = UcDownloaderMode.DIRECT },
+                modifier = Modifier.weight(1f)
+            ) { Text(if (mode == UcDownloaderMode.DIRECT) "✓ Link langsung" else "Link langsung") }
+        }
+
+        if (mode == UcDownloaderMode.UC_DRIVE) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SlateElevated)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Icon(
-                        imageVector = Icons.Default.Link,
-                        contentDescription = null,
-                        tint = Color(0xFF9DCDBF)
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Default.Link,
+                            contentDescription = null,
+                            tint = Color(0xFF9DCDBF)
+                        )
+                        Text(
+                            text = "LINK BERBAGI UC DRIVE",
+                            modifier = Modifier.padding(start = 8.dp),
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedTextField(
+                        value = shareLink,
+                        onValueChange = { shareLink = it; message = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Tautan UC Drive") },
+                        placeholder = { Text("https://drive.ucweb.com/s/...") },
+                        minLines = 2,
+                        maxLines = 3
                     )
+                    OutlinedTextField(
+                        value = passcode,
+                        onValueChange = { passcode = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Kode akses (jika diminta)") },
+                        singleLine = true
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = { pasteText { shareLink = it; message = null } },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            androidx.compose.material3.Icon(Icons.Default.ContentPaste, contentDescription = null)
+                            Text(" Tempel")
+                        }
+                        Button(
+                            onClick = { loadShare() },
+                            enabled = !isResolving && !isDownloadingQueue && shareLink.isNotBlank(),
+                            modifier = Modifier.weight(1.25f)
+                        ) {
+                            if (isResolving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else androidx.compose.material3.Icon(Icons.Default.Refresh, contentDescription = null)
+                            Text(" Baca folder")
+                        }
+                    }
                     Text(
-                        text = "TAUTAN UNDUHAN",
-                        modifier = Modifier.padding(start = 8.dp),
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold
+                        text = "Mendukung tautan publik drive.ucweb.com dan uc-share.com. Tidak memakai API key, cookie akun, atau login UC. Folder terkunci tetap memerlukan kode akses.",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
-                OutlinedTextField(
-                    value = link,
-                    onValueChange = {
-                        link = it
-                        checkedUrl = null
-                        message = null
-                    },
+            }
+
+            if (pwdId != null) {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Tempel tautan HTTPS") },
-                    placeholder = { Text("https://example.com/file.zip") },
-                    singleLine = false,
-                    minLines = 2,
-                    maxLines = 4
-                )
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Nama file (opsional)") },
-                    placeholder = { Text("Otomatis dari tautan") },
-                    singleLine = true
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SlateElevated)
                 ) {
-                    TextButton(
-                        onClick = { pasteLink() },
-                        modifier = Modifier.weight(1f)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        androidx.compose.material3.Icon(Icons.Default.ContentPaste, contentDescription = null)
-                        Text(" Tempel")
-                    }
-                    Button(
-                        onClick = { checkAndDownload() },
-                        enabled = !isChecking && !isOwnActiveDownload && link.isNotBlank(),
-                        modifier = Modifier.weight(1.25f)
-                    ) {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.height(18.dp),
-                                strokeWidth = 2.dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (folderStack.isNotEmpty() && !recursiveMode) {
+                                TextButton(onClick = { goBackFolder() }) {
+                                    androidx.compose.material3.Icon(Icons.Default.ArrowBack, contentDescription = null)
+                                    Text(" Kembali")
+                                }
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = selectedIds.size.toString() + " dipilih",
+                                color = TextSecondary,
+                                fontSize = 11.sp
                             )
-                        } else {
-                            androidx.compose.material3.Icon(Icons.Default.CloudDownload, contentDescription = null)
-                            Text(" Unduh")
+                        }
+                        Text(
+                            text = if (recursiveMode) "SEMUA VIDEO DI SUBFOLDER" else
+                                (folderStack.lastOrNull()?.second ?: "ISI FOLDER"),
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    if (recursiveMode) {
+                                        val activeClient = client
+                                        val activePwdId = pwdId
+                                        if (activeClient != null && activePwdId != null) {
+                                            isResolving = true
+                                            scope.launch {
+                                                try {
+                                                    entries = activeClient.listFolder(
+                                                        activePwdId,
+                                                        folderStack.lastOrNull()?.first ?: "0"
+                                                    )
+                                                    selectedIds = emptySet()
+                                                    recursiveMode = false
+                                                    message = "Isi folder saat ini ditampilkan."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Folder tidak dapat dimuat."
+                                                } finally {
+                                                    isResolving = false
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        scanSubfolders()
+                                    }
+                                },
+                                enabled = !isResolving && !isDownloadingQueue,
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (recursiveMode) "Isi folder" else "Pindai subfolder") }
+                            TextButton(
+                                onClick = {
+                                    val videoIds = entries.filter { !it.isDirectory && UcDriveClient.isVideoFile(it.fileName) }
+                                        .map { it.fid }.toSet()
+                                    selectedIds = if (videoIds.all { it in selectedIds }) emptySet() else videoIds
+                                },
+                                enabled = entries.any { !it.isDirectory && UcDriveClient.isVideoFile(it.fileName) }
+                            ) { Text("Pilih video") }
+                        }
+                        if (isResolving) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        entries.forEach { item ->
+                            if (item.isDirectory && !recursiveMode) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !isResolving) {
+                                            loadFolder(item.fid, item.fileName)
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = Color(0xFF9DCDBF)
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(item.fileName, color = TextPrimary, fontWeight = FontWeight.Medium)
+                                        Text("Buka folder", color = TextSecondary, fontSize = 10.sp)
+                                    }
+                                }
+                            } else if (!item.isDirectory && UcDriveClient.isVideoFile(item.fileName)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = item.fid in selectedIds,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) selectedIds + item.fid else selectedIds - item.fid
+                                        },
+                                        enabled = !isDownloadingQueue
+                                    )
+                                    androidx.compose.material3.Icon(
+                                        Icons.Default.VideoFile,
+                                        contentDescription = null,
+                                        tint = Color(0xFF9DCDBF)
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                        Text(item.fileName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        val path = item.relativePath
+                                        Text(
+                                            text = (if (path.isNotBlank() && recursiveMode) path + " · " else "") +
+                                                UcDriveClient.formatBytes(item.size),
+                                            color = TextSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (entries.none { it.isDirectory || (!it.isDirectory && UcDriveClient.isVideoFile(it.fileName)) }) {
+                            Text("Tidak ada video yang dapat ditampilkan di folder ini.", color = TextSecondary)
+                        }
+                        Button(
+                            onClick = { downloadSelected() },
+                            enabled = selectedIds.isNotEmpty() && !isDownloadingQueue &&
+                                !isResolving && !globalDownload.isDownloading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isDownloadingQueue) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else androidx.compose.material3.Icon(Icons.Default.CloudDownload, contentDescription = null)
+                            Text(" Unduh " + selectedIds.size + " video")
                         }
                     }
                 }
-                message?.let {
-                    Text(
-                        text = it,
-                        color = if (checkedUrl != null) Color(0xFF9DCDBF) else TextSecondary,
-                        style = MaterialTheme.typography.bodySmall
+            }
+
+            message?.let {
+                Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            queueSummary?.let {
+                Text(it, color = Color(0xFF9DCDBF), style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SlateElevated)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("TAUTAN FILE HTTPS LANGSUNG", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = directLink,
+                        onValueChange = { directLink = it; directMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Tempel tautan HTTPS") },
+                        placeholder = { Text("https://example.com/video.mp4") },
+                        minLines = 2,
+                        maxLines = 4
                     )
+                    OutlinedTextField(
+                        value = directFileName,
+                        onValueChange = { directFileName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Nama file (opsional)") },
+                        singleLine = true
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            onClick = { pasteText { directLink = it; directMessage = null } },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            androidx.compose.material3.Icon(Icons.Default.ContentPaste, contentDescription = null)
+                            Text(" Tempel")
+                        }
+                        Button(
+                            onClick = { checkAndDownloadDirect() },
+                            enabled = !isCheckingDirect && !globalDownload.isDownloading && directLink.isNotBlank(),
+                            modifier = Modifier.weight(1.25f)
+                        ) {
+                            if (isCheckingDirect) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else androidx.compose.material3.Icon(Icons.Default.CloudDownload, contentDescription = null)
+                            Text(" Unduh")
+                        }
+                    }
+                    directMessage?.let {
+                        Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -212,7 +585,7 @@ fun UcBrowserDownloaderScreen() {
                 colors = CardDefaults.cardColors(containerColor = SlateElevated)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
@@ -226,11 +599,7 @@ fun UcBrowserDownloaderScreen() {
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = globalDownload.fileName,
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text(globalDownload.fileName, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                     if (globalDownload.indeterminate) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     } else if (isOwnActiveDownload) {
@@ -241,13 +610,15 @@ fun UcBrowserDownloaderScreen() {
                     }
                     if (isOwnActiveDownload) {
                         Text(
-                            text = "${globalDownload.progressPercent}% · ${globalDownload.bytesDownloadedFormatted} / ${globalDownload.totalBytesFormatted} · ${globalDownload.speedFormatted}",
+                            globalDownload.progressPercent.toString() + "% · " +
+                                globalDownload.bytesDownloadedFormatted + " / " +
+                                globalDownload.totalBytesFormatted + " · " + globalDownload.speedFormatted,
                             color = TextSecondary,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     } else {
                         Text(
-                            text = globalDownload.errorMessage ?: globalDownload.statusMessage,
+                            globalDownload.errorMessage ?: globalDownload.statusMessage,
                             color = if (isOwnError) MaterialTheme.colorScheme.error else TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -257,7 +628,7 @@ fun UcBrowserDownloaderScreen() {
         }
 
         Text(
-            text = "Catatan: tautan halaman berbagi yang meminta login, kode akses, atau proses khusus tidak selalu merupakan tautan file langsung. Tool ini memvalidasi file sebelum memulai unduhan dan tidak melewati autentikasi atau proteksi layanan.",
+            text = "Catatan: hanya file yang dibagikan secara publik dan diizinkan untuk diunduh yang dapat diproses. Tautan China UC Drive (drive.uc.cn) dan file yang dilindungi akses tidak didukung tanpa kode akses yang benar.",
             color = TextSecondary,
             style = MaterialTheme.typography.bodySmall
         )

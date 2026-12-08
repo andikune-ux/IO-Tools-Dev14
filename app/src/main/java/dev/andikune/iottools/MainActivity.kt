@@ -123,7 +123,7 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
     YOUTUBE("YouTube Downloader", "Video MP4 720p/360p & Audio MP3", Icons.Default.VideoLibrary, AccentRose),
     INSTAGRAM("Instagram Reels", "Unduh Reels & Foto Resolusi Asli", Icons.Default.CameraAlt, AccentPurple),
     TERABOX("TeraBox Downloader", "Unduh file dari link berbagi tanpa login/API Key", Icons.Default.CloudDownload, AccentCyan),
-    UC_BROWSER("UC Browser Downloader", "Unduh file dari tautan langsung HTTPS", Icons.Default.CloudDownload, AccentCyan),
+    UC_BROWSER("UC Browser Downloader", "Unduh video UC Drive publik dan tautan HTTPS langsung", Icons.Default.CloudDownload, AccentCyan),
     QR_BARCODE("QR & Barcode", "Generator, Code128, Scanner", Icons.Default.QrCode, AccentCyan),
     IMAGE("Studio Gambar", "Compress, Resize, Convert, EXIF", Icons.Default.Image, AccentCyan),
     PDF("Dokumen PDF", "Merge, Split, Protect, Rotate", Icons.Default.PictureAsPdf, AccentAmber),

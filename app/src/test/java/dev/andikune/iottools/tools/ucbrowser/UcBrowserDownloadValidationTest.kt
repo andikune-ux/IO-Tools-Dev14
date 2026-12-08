@@ -1,6 +1,7 @@
 package dev.andikune.iottools.tools.ucbrowser
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,5 +43,23 @@ class UcBrowserDownloadValidationTest {
         assertEquals("application/pdf", UcBrowserDownloadService.mimeTypeForUrl("https://example.com/a.pdf"))
         assertEquals("application/zip", UcBrowserDownloadService.mimeTypeForUrl("https://example.com/a.zip"))
         assertEquals("application/octet-stream", UcBrowserDownloadService.mimeTypeForUrl("https://example.com/a.unknown"))
+    }
+
+    @Test
+    fun acceptsOnlyInternationalUcDriveShareLinks() {
+        assertEquals("f518ba3a22534", UcDriveClient.parseShareId("https://drive.ucweb.com/s/f518ba3a22534?la=id"))
+        assertEquals("577cf9ba429a4", UcDriveClient.parseShareId("https://uc-share.com/s/577cf9ba429a4"))
+        assertNull(UcDriveClient.parseShareId("https://drive.uc.cn/s/f518ba3a22534"))
+        assertNull(UcDriveClient.parseShareId("http://drive.ucweb.com/s/f518ba3a22534"))
+        assertNull(UcDriveClient.parseShareId("https://evil.example/s/f518ba3a22534"))
+    }
+
+    @Test
+    fun detectsVideoFilesAndMimeTypes() {
+        assertTrue(UcDriveClient.isVideoFile("contoh.MP4"))
+        assertTrue(UcDriveClient.isVideoFile("folder/video.mkv"))
+        assertFalse(UcDriveClient.isVideoFile("dokumen.pdf"))
+        assertEquals("video/quicktime", UcDriveClient.mimeTypeForFileName("video.mov"))
+        assertEquals("video/x-matroska", UcDriveClient.mimeTypeForFileName("video.mkv"))
     }
 }
