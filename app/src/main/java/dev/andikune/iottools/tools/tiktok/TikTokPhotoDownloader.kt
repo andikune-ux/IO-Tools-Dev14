@@ -255,7 +255,7 @@ object TikTokPhotoDownloader {
                 val audioIncluded = TikTokSlideshowEncoder.encode(imageFiles, output, musicFile)
                 check(output.exists() && output.length() > 0L) { "Encoder tidak menghasilkan MP4." }
                 audioIncluded
-                val pending = MediaStoreSaver.beginVideoOutput(context, "TikTok_${post.id}_slideshow.mp4", "video/mp4")
+                val pending = MediaStoreSaver.beginVideoOutput(context, "TikTok_${post.id}_slideshow.mp4", "video/mp4", "IO Tools/TikTok")
                     ?: error("Tidak dapat membuat file MP4 di Galeri.")
                 try {
                     output.inputStream().use { it.copyTo(pending.output, 64 * 1024) }
@@ -299,7 +299,7 @@ object TikTokPhotoDownloader {
             val mime = body.contentType()?.toString()?.substringBefore(';')?.lowercase()
                 ?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp") } ?: "image/jpeg"
             val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
-            val pending = MediaStoreSaver.beginImageOutput(context, "$baseName.$ext", mime)
+            val pending = MediaStoreSaver.beginImageOutput(context, "$baseName.$ext", mime, "IO Tools/TikTok")
                 ?: error("Tidak bisa membuat file gambar di Galeri.")
             try {
                 val bytes = body.byteStream().use { it.copyTo(pending.output, 64 * 1024) }
