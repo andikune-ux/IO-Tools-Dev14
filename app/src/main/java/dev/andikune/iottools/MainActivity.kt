@@ -57,7 +57,7 @@ import dev.andikune.iottools.tools.qr.QrBarcodeTools
 import dev.andikune.iottools.tools.instagram.InstagramDownloaderScreen
 import dev.andikune.iottools.tools.terabox.TeraBoxDownloaderScreen
 import dev.andikune.iottools.tools.tiktok.TikTokDownloaderScreen
-import dev.andikune.iottools.tools.ucbrowser.UcMediaSnifferScreen
+import dev.andikune.iottools.tools.ucbrowser.UcBrowserDownloaderScreen
 import dev.andikune.iottools.tools.youtube.YouTubeDownloaderScreen
 import dev.andikune.iottools.tools.linkbypass.LinkBypassScreen
 import dev.andikune.iottools.tools.whatsapp.WhatsAppStatusDownloaderScreen
@@ -123,7 +123,7 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
     YOUTUBE("YouTube Downloader", "Video MP4 720p/360p & Audio MP3", Icons.Default.VideoLibrary, AccentRose),
     INSTAGRAM("Instagram Reels", "Unduh Reels & Foto Resolusi Asli", Icons.Default.CameraAlt, AccentPurple),
     TERABOX("TeraBox Downloader", "Unduh file dari link berbagi tanpa login/API Key", Icons.Default.CloudDownload, AccentCyan),
-    UC_SNIFFER("UC Media Sniffer", "Ekstrak Link Video (MP4/M3U8) dari Web", Icons.Default.TravelExplore, AccentCyan),
+    UC_BROWSER("UC Browser Downloader", "Unduh file dari tautan langsung HTTPS", Icons.Default.CloudDownload, AccentCyan),
     QR_BARCODE("QR & Barcode", "Generator, Code128, Scanner", Icons.Default.QrCode, AccentCyan),
     IMAGE("Studio Gambar", "Compress, Resize, Convert, EXIF", Icons.Default.Image, AccentCyan),
     PDF("Dokumen PDF", "Merge, Split, Protect, Rotate", Icons.Default.PictureAsPdf, AccentAmber),
@@ -215,7 +215,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
                                     ToolCategory.YOUTUBE -> YouTubeDownloaderScreen()
                                     ToolCategory.INSTAGRAM -> InstagramDownloaderScreen()
                                     ToolCategory.TERABOX -> TeraBoxDownloaderScreen()
-                                    ToolCategory.UC_SNIFFER -> UcMediaSnifferScreen()
+                                    ToolCategory.UC_BROWSER -> UcBrowserDownloaderScreen()
                                     ToolCategory.QR_BARCODE -> QrBarcodeTools()
                                     ToolCategory.IMAGE -> ImageTools()
                                     ToolCategory.PDF -> PdfTools()
@@ -430,7 +430,7 @@ private fun toolTitleAccent(category: ToolCategory): Color = when (category) {
     ToolCategory.YOUTUBE -> Color(0xFFE69A91)      // matte coral
     ToolCategory.INSTAGRAM -> Color(0xFFC4A6E8)     // matte lilac
     ToolCategory.TERABOX -> Color(0xFF8FC9E8)      // matte sky
-    ToolCategory.UC_SNIFFER -> Color(0xFF9DCDBF)   // matte mint
+    ToolCategory.UC_BROWSER -> Color(0xFF9DCDBF)   // matte mint
     ToolCategory.QR_BARCODE -> Color(0xFFE8B77F)   // matte amber
     ToolCategory.IMAGE -> Color(0xFFA9C5E8)        // matte blue
     ToolCategory.PDF -> Color(0xFFE5A9A9)           // matte rose
