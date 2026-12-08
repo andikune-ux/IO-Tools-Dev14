@@ -18,7 +18,7 @@ object UcBrowserDownloadService {
 
     fun fileNameFromUrl(url: String): String {
         val path = runCatching { URI(url).rawPath.orEmpty() }.getOrDefault("")
-        val encodedName = path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "download"
+        val encodedName = path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "download.bin"
         val decoded = runCatching {
             URLDecoder.decode(encodedName.replace("+", "%2B"), StandardCharsets.UTF_8.name())
         }.getOrDefault(encodedName)
