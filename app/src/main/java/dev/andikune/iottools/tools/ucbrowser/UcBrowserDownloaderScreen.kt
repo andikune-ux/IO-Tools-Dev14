@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import dev.andikune.iottools.tools.common.AppDownloadManager
 import dev.andikune.iottools.tools.common.DownloadStatus
 import dev.andikune.iottools.ui.components.CyberTerminalHeader
+import dev.andikune.iottools.ui.components.CyberTextField
+import dev.andikune.iottools.ui.components.saveToolLinkHistory
 import dev.andikune.iottools.ui.theme.SlateCanvas
 import dev.andikune.iottools.ui.theme.SlateElevated
 import dev.andikune.iottools.ui.theme.TextPrimary
@@ -117,6 +119,7 @@ fun UcBrowserDownloaderScreen() {
                 val freshClient = UcDriveClient()
                 val listing = freshClient.openShare(shareLink, passcode)
                 client = freshClient
+                saveToolLinkHistory(context, "ucdrive", shareLink, "UC Drive — ${listing.entries.size} item")
                 pwdId = listing.pwdId
                 folderStack = emptyList()
                 entries = listing.entries
@@ -259,6 +262,7 @@ fun UcBrowserDownloaderScreen() {
                 val resolvedName = directFileName.trim().ifBlank {
                     UcBrowserDownloadService.fileNameFromUrl(normalized)
                 }
+                saveToolLinkHistory(context, "ucbrowser", normalized, resolvedName)
                 AppDownloadManager.startDownload(
                     context = context,
                     directUrl = normalized,
@@ -325,21 +329,18 @@ fun UcBrowserDownloaderScreen() {
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    OutlinedTextField(
+                    CyberTextField(
                         value = shareLink,
                         onValueChange = { shareLink = it; message = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Tautan UC Drive") },
-                        placeholder = { Text("https://drive.ucweb.com/s/...") },
-                        minLines = 2,
-                        maxLines = 3
+                        label = "Tautan UC Drive",
+                        placeholder = "https://drive.ucweb.com/s/...",
+                        historyScope = "ucdrive",
+                        historyTitle = "UC Drive"
                     )
-                    OutlinedTextField(
+                    CyberTextField(
                         value = passcode,
                         onValueChange = { passcode = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Kode akses (jika diminta)") },
-                        singleLine = true
+                        label = "Kode akses (jika diminta)"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -534,21 +535,18 @@ fun UcBrowserDownloaderScreen() {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("TAUTAN FILE HTTPS LANGSUNG", color = TextPrimary, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
+                    CyberTextField(
                         value = directLink,
                         onValueChange = { directLink = it; directMessage = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Tempel tautan HTTPS") },
-                        placeholder = { Text("https://example.com/video.mp4") },
-                        minLines = 2,
-                        maxLines = 4
+                        label = "Tempel tautan HTTPS",
+                        placeholder = "https://example.com/video.mp4",
+                        historyScope = "ucbrowser",
+                        historyTitle = "UC Browser"
                     )
-                    OutlinedTextField(
+                    CyberTextField(
                         value = directFileName,
                         onValueChange = { directFileName = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Nama file (opsional)") },
-                        singleLine = true
+                        label = "Nama file (opsional)"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
