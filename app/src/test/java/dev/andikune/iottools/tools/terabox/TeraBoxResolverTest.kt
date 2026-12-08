@@ -55,6 +55,24 @@ class TeraBoxResolverTest {
         assertTrue(TeraBoxResolver.isCloudflareChallenge("""{"challenge":true}"""))
         assertFalse(TeraBoxResolver.isCloudflareChallenge("""{"challenge":false}"""))
     }
+    @Test fun classifiesPopupFlowAndAdHosts() {
+        assertTrue(TeraBoxResolver.isAllowedFlowHost("teradownloader.com"))
+        assertTrue(TeraBoxResolver.isAllowedFlowHost("fastdl.teradownloader.com"))
+        assertTrue(TeraBoxResolver.isAllowedFlowHost("play.terafile.workers.dev"))
+        assertTrue(TeraBoxResolver.isAllowedFlowHost("challenges.cloudflare.com"))
+        assertTrue(TeraBoxResolver.isAllowedFlowHost("www.terabox.com"))
+        assertFalse(TeraBoxResolver.isAllowedFlowHost("play.google.com"))
+        assertFalse(TeraBoxResolver.isAllowedFlowHost("evil-teradownloader.com"))
+        assertTrue(TeraBoxResolver.isBlockedAdHost("play.google.com"))
+        assertTrue(TeraBoxResolver.isBlockedAdHost("ads.doubleclick.net"))
+        assertTrue(TeraBoxResolver.isBlockedAdUrl("market://details?id=com.terabox.app"))
+        assertTrue(TeraBoxResolver.isBlockedAdUrl("intent://download/#Intent;scheme=https;end"))
+        assertTrue(TeraBoxResolver.isBlockedAdUrl("https://play.google.com/store/apps/details?id=com.terabox.app"))
+        assertFalse(TeraBoxResolver.isBlockedAdUrl("https://teradownloader.com/id"))
+        assertFalse(TeraBoxResolver.isBlockedAdUrl("https://fastdl.teradownloader.com/?data=abc"))
+        assertTrue(TeraBoxResolver.looksLikeHumanVerification("Just a moment... checking your browser"))
+        assertFalse(TeraBoxResolver.looksLikeHumanVerification("Download ready"))
+    }
     @Test fun doesNotExposeEncryptedFastDownloadIntermediateAsMedia() {
         val fastUrl = "https://fastdl.teradownloader.com/?data=aHR0cHM6Ly9wbGF5LnRlcmFmaWxlLndvcmtlcnMuZGV2L1UyRnNkR1ZrWDE5cG9RcXhIeEdSNHZXbiUyNTJGMjlwU080MXZ1S3NUWURWSXJiQlVBNXI2Tzg1bmpha2ZiTnQydlhUR0wwJTI1MkZqaU5mVUhpR3JkUGMzZXBlaVNIcWVGaUVBdXdjUWFTZno0M2JHY3VLc2NSNjRIcDd2SnFNMTU1MEhSVnAudmRv&filename=tiktokers%2520blnder.mp4"
         val json = org.json.JSONObject().put("location", fastUrl).put("text", "Finished Downloading")

@@ -44,6 +44,53 @@ object TeraBoxResolver {
         "terabox.com", "dubox.com", "1024tera.com", "teraboxlink.com",
         "teraboxcdn.com", "teraboxapp.com", "terabox.app"
     )
+    private val flowHostSuffixes = listOf(
+        "teradownloader.com", "terafile.workers.dev", "challenges.cloudflare.com",
+        "terabox.com", "terabox.app", "teraboxapp.com", "1024terabox.com",
+        "1024tera.com", "4funbox.com", "freeterabox.com", "mirrobox.com",
+        "nephobox.com", "momerybox.com", "tibibox.com", "teraboxlink.com",
+        "terasharelink.com", "teraboxshare.com", "terafileshare.com", "dubox.com"
+    )
+    private val adHostSuffixes = listOf(
+        "play.google.com", "market.android.com", "apps.apple.com", "itunes.apple.com",
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "adservice.google.com", "google-analytics.com", "googletagmanager.com",
+        "googletagservices.com", "app-measurement.com", "app.adjust.com", "adjust.com",
+        "appsflyer.com", "taboola.com", "outbrain.com", "popads.net",
+        "propellerads.com", "onclickads.net", "adsterra.com", "profitableratecpm.com",
+        "criteo.com", "criteo.net", "zedo.com", "revcontent.com", "mgid.com",
+        "adnxs.com", "rubiconproject.com", "pubmatic.com", "openx.net"
+    )
+
+    fun isAllowedFlowHost(rawHost: String): Boolean {
+        val host = rawHost.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        if (host.isBlank()) return false
+        return flowHostSuffixes.any { host == it || host.endsWith(".$it") }
+    }
+
+    fun isBlockedAdHost(rawHost: String): Boolean {
+        val host = rawHost.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        if (host.isBlank()) return false
+        return adHostSuffixes.any { host == it || host.endsWith(".$it") }
+    }
+
+    fun isBlockedAdUrl(raw: String): Boolean {
+        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "intent" || scheme == "market" || scheme == "app") return true
+        if (scheme != "http" && scheme != "https") return false
+        return isBlockedAdHost(uri.host.orEmpty())
+    }
+
+    fun looksLikeHumanVerification(text: String): Boolean {
+        if (text.isBlank()) return false
+        val haystack = text.lowercase(Locale.ROOT)
+        return listOf(
+            "just a moment", "checking your browser", "verify you are human",
+            "performing security verification", "enable javascript and cookies to continue",
+            "attention required", "cf-challenge", "challenge-form", "turnstile"
+        ).any { haystack.contains(it) }
+    }
     private val fileExtensions = setOf(
         "mp4","m4v","mov","webm","mkv","flv","avi","mp3","m4a","aac","ogg","opus","wav",
         "jpg","jpeg","png","webp","gif","pdf","zip","rar","7z","apk","txt"

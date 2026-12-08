@@ -64,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,6 +85,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class TeraBoxStage(val title: String, val detail: String)
+
+private enum class TeraBoxContentView { Panel, Webview }
 
 
 private const val TERABOX_NETWORK_DIAGNOSTICS_HOOK = """
@@ -276,6 +279,48 @@ private const val TERABOX_BLOB_CAPTURE_HOOK = """
 })();
 """
 
+private const val TERABOX_POPUP_GUARD_HOOK = """
+(function() {
+  if (window.__nsioPopupGuardInstalled) return 'already-installed';
+  window.__nsioPopupGuardInstalled = true;
+  var flowHosts = [
+    'teradownloader.com', 'terafile.workers.dev', 'challenges.cloudflare.com', 'terabox.com', 'terabox.app',
+    'teraboxapp.com', '1024terabox.com', '1024tera.com', '4funbox.com',
+    'freeterabox.com', 'mirrobox.com', 'nephobox.com', 'momerybox.com',
+    'tibibox.com', 'teraboxlink.com', 'terasharelink.com', 'teraboxshare.com',
+    'terafileshare.com', 'dubox.com'
+  ];
+  function allowed(host) {
+    if (!host) return false;
+    host = String(host).toLowerCase().replace(/^www\./, '');
+    for (var i = 0; i < flowHosts.length; i++) {
+      if (host === flowHosts[i] || host.slice(-(flowHosts[i].length + 1)) === '.' + flowHosts[i]) return true;
+    }
+    return false;
+  }
+  var nativeOpen = window.open;
+  window.open = function(url) {
+    try {
+      if (url === undefined || url === null || url === '' || String(url).indexOf('about:blank') === 0) {
+        return nativeOpen.apply(window, arguments);
+      }
+      var parsed = new URL(String(url), location.href);
+      if (!allowed(parsed.hostname)) return null;
+    } catch (e) {
+      return null;
+    }
+    return nativeOpen.apply(window, arguments);
+  };
+  try {
+    if (window.opener && !allowed(location.hostname)) {
+      window.close();
+      return 'closed-ad-popup';
+    }
+  } catch (e) {}
+  return 'installed';
+})();
+"""
+
 private val teraBoxStages = listOf(
     TeraBoxStage("Website", "TeraDownloader"),
     TeraBoxStage("Proses", "Membaca hasil link"),
@@ -304,7 +349,11 @@ fun TeraBoxDownloaderScreen() {
     }
     var link by remember { mutableStateOf("") }
     var webViewVisible by remember { mutableStateOf(false) }
-    var controlsExpanded by remember { mutableStateOf(true) }
+    var contentView by remember { mutableStateOf(TeraBoxContentView.Panel) }
+    var autoRevealNote by remember { mutableStateOf<String?>(null) }
+    var lastProgressAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var stallAttempts by remember { mutableStateOf(0) }
+    var blockedPopupCount by remember { mutableStateOf(0) }
     var pageLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var pageReady by remember { mutableStateOf(false) }
@@ -319,6 +368,34 @@ fun TeraBoxDownloaderScreen() {
     val fastDlJob = remember { arrayOfNulls<Job>(1) }
     val nativeScope = rememberCoroutineScope()
 
+    fun touchProgress() {
+        lastProgressAt = System.currentTimeMillis()
+        stallAttempts = 0
+        blockedPopupCount = 0
+    }
+
+    fun revealForManual(note: String) {
+        autoRevealNote = note
+        contentView = TeraBoxContentView.Webview
+        lastProgressAt = System.currentTimeMillis()
+    }
+
+    fun continueAutomation() {
+        autoRevealNote = null
+        contentView = TeraBoxContentView.Panel
+        touchProgress()
+    }
+
+    fun noteBlockedPopup() {
+        blockedPopupCount += 1
+        if (blockedPopupCount >= 2 && currentStage <= 1 && !fastDlNativeActive) {
+            revealForManual(
+                "Iklan popup mencoba menghalangi proses otomatis. Tutup popup di halaman ini, " +
+                    "lalu tekan “Lanjutkan otomatis”."
+            )
+        }
+    }
+
     fun startNativeFastDl(auto: Boolean) {
         val request = fastDlRequest ?: return
         if (fastDlNativeActive) return
@@ -326,6 +403,9 @@ fun TeraBoxDownloaderScreen() {
         fastDlNativeActive = true
         teraBoxDownloadStarted = true
         error = null
+        contentView = TeraBoxContentView.Panel
+        autoRevealNote = null
+        touchProgress()
         pageHint = "Sumber FastDL terdeteksi. Mengunduh otomatis tanpa ffmpeg…"
         for (stage in 0..1) if (stage !in completedStages) completedStages.add(stage)
         currentStage = 2
@@ -362,13 +442,49 @@ fun TeraBoxDownloaderScreen() {
         }
     }
 
+    fun autofillAndSubmit(target: WebView) {
+        val encodedLink = org.json.JSONObject.quote(link.trim())
+        val script = """
+            (function() {
+              const fields = Array.from(document.querySelectorAll('input,textarea'))
+                .filter(el => !el.disabled && el.type !== 'hidden' && el.type !== 'submit' &&
+                  el.type !== 'button' && el.getClientRects().length);
+              const field = fields.find(el => /terabox|link|url|paste|tautan/i.test(
+                [el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' ')
+              )) || fields.find(el => el.tagName === 'TEXTAREA' || el.type === 'url' || el.type === 'text');
+              if (!field) return 'not-found';
+              const proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+              const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+              if (setter) setter.call(field, $encodedLink); else field.value = $encodedLink;
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              field.dispatchEvent(new Event('change', { bubbles: true }));
+              const actions = Array.from(document.querySelectorAll('button,input[type=button],input[type=submit],a[role=button]'))
+                .filter(b => !b.disabled && b.getClientRects().length);
+              const action = actions.find(b => /download|unduh|process|proses|start|lanjut|get link|result/i.test(
+                [b.innerText, b.textContent, b.value, b.getAttribute('aria-label')].join(' ')
+              ));
+              if (!action) return 'filled';
+              setTimeout(function() { action.click(); }, 250);
+              return 'filled-clicked';
+            })();
+        """.trimIndent()
+        target.evaluateJavascript(script) { result ->
+            pageHint = when {
+                result?.contains("filled-clicked") == true -> "Tautan diisikan. Sistem memproses otomatis…"
+                result?.contains("filled") == true -> "Tautan diisikan. Menunggu proses otomatis…"
+                else -> "Kolom link belum ditemukan. Sistem akan mencoba lagi…"
+            }
+        }
+    }
+
     LaunchedEffect(blobMonitorVersion, webViewVisible) {
         while (webViewVisible) {
             activeWebView.evaluateJavascript(
                 "String((document.body ? document.body.innerText : '') + ' ' + (window.__nsioBlobCaptureError || ''))"
             ) { diagnostic ->
                 val networkDetails = blobBridges[activeWebView]?.networkDiagnosticSnapshot().orEmpty()
-                if (diagnostic.orEmpty().contains("An error occurred during download", true)) {
+                val diagnosticText = diagnostic.orEmpty()
+                if (diagnosticText.contains("An error occurred during download", true)) {
                     // Native path is started as soon as FastDL URL is decoded.
                     // This block only captures extra diagnostics; it should not start a second download.
                     if (!fastDlAutoTried) {
@@ -377,10 +493,18 @@ fun TeraBoxDownloaderScreen() {
                             if (networkDetails.isNotBlank()) append("\nDiagnostik jaringan:\n").append(networkDetails)
                         }
                     }
-                } else if (diagnostic.orEmpty().contains("Blob", true) &&
-                    diagnostic.orEmpty().contains("gagal", true)
+                } else if (diagnosticText.contains("Blob", true) &&
+                    diagnosticText.contains("gagal", true)
                 ) {
-                    error = "FastDL Blob: ${diagnostic.take(260)}"
+                    error = "FastDL Blob: ${diagnosticText.take(260)}"
+                }
+                if (contentView == TeraBoxContentView.Panel && !fastDlNativeActive &&
+                    TeraBoxResolver.looksLikeHumanVerification(diagnosticText)
+                ) {
+                    revealForManual(
+                        "Situs meminta verifikasi manusia. Selesaikan verifikasi di halaman ini, " +
+                            "lalu tekan “Lanjutkan otomatis”."
+                    )
                 }
             }
             blobBridges.values.toList().forEach { bridge ->
@@ -461,7 +585,10 @@ fun TeraBoxDownloaderScreen() {
         for (stage in 0 until detected) {
             if (stage !in completedStages) completedStages.add(stage)
         }
-        currentStage = detected
+        if (currentStage != detected) {
+            currentStage = detected
+            touchProgress()
+        }
         pageHint = when (detected) {
             0 -> "Website TeraDownloader terbuka. Tautan sedang diisikan otomatis…"
             1 -> "TeraDownloader sedang memproses tautan dan menyiapkan hasil…"
@@ -506,7 +633,9 @@ fun TeraBoxDownloaderScreen() {
         fastDlAutoTried = false
         fastDlNativeActive = false
         webViewVisible = true
-        controlsExpanded = true
+        contentView = TeraBoxContentView.Panel
+        autoRevealNote = null
+        touchProgress()
         pageReady = false
         pageLoading = true
         canGoBack = false
@@ -543,6 +672,58 @@ fun TeraBoxDownloaderScreen() {
         activeWebView.visibility = View.VISIBLE
         updateStage(activeWebView.url, true)
         refreshBackState()
+    }
+
+    fun destroyPopup(target: WebView) {
+        if (target === webView) return
+        val index = webViews.indexOf(target)
+        if (index <= 0) return
+        webContainer.removeView(target)
+        target.stopLoading()
+        target.setDownloadListener(null)
+        target.removeJavascriptInterface("NSIOBlobBridge")
+        blobBridges.remove(target)?.close()
+        target.destroy()
+        webViews.removeAt(index)
+        if (activeWebView === target) {
+            activeWebView = webViews.last()
+            activeWebView.visibility = View.VISIBLE
+        }
+        refreshBackState()
+        updateStage(activeWebView.url, true)
+    }
+
+    fun closeAllPopups() {
+        while (webViews.size > 1) {
+            closePopup()
+        }
+        activeWebView = webView
+        webView.visibility = View.VISIBLE
+    }
+
+    // Watchdog: if the automated flow stalls while the Panel is shown, close stray
+    // popups and retry once; if it stalls again, reveal the manual Webview with a note.
+    LaunchedEffect(webViewVisible, contentView) {
+        while (webViewVisible && contentView == TeraBoxContentView.Panel) {
+            delay(5_000L)
+            if (fastDlNativeActive || fastDlRequest != null || currentStage >= 2) continue
+            if (System.currentTimeMillis() - lastProgressAt < 45_000L) continue
+            stallAttempts += 1
+            if (stallAttempts <= 1) {
+                closeAllPopups()
+                pageHint = "Proses tertahan. Menutup popup dan mencoba ulang otomatis…"
+                val currentUrl = activeWebView.url.orEmpty()
+                if (currentUrl.contains("teradownloader.com/id", ignoreCase = true)) {
+                    autofillAndSubmit(activeWebView)
+                }
+                lastProgressAt = System.currentTimeMillis()
+            } else {
+                revealForManual(
+                    "Proses otomatis tertahan. Kemungkinan ada popup iklan atau verifikasi manusia. " +
+                        "Tutup popup/selesaikan verifikasi di halaman ini, lalu tekan “Lanjutkan otomatis”."
+                )
+            }
+        }
     }
 
     fun goBackOnePage() {
@@ -637,8 +818,9 @@ fun TeraBoxDownloaderScreen() {
                     val parent = view ?: return false
                     val popup = WebView(context)
                     configurePage(popup)
-                    popup.visibility = View.VISIBLE
-                    pageHint = "Membuka halaman lanjutan di dalam WebView…"
+                    // Keep the popup hidden until its first URL is validated. Ad/Play Store
+                    // popups must never steal focus from the automated flow.
+                    popup.visibility = View.GONE
                     webContainer.addView(
                         popup,
                         FrameLayout.LayoutParams(
@@ -646,16 +828,10 @@ fun TeraBoxDownloaderScreen() {
                             FrameLayout.LayoutParams.MATCH_PARENT
                         )
                     )
-                    parent.visibility = View.GONE
                     webViews.add(popup)
-                    activeWebView = popup
-                    pageLoading = true
-                    pageReady = false
                     val transport = resultMsg.obj as? WebView.WebViewTransport ?: run {
                         webContainer.removeView(popup)
                         webViews.remove(popup)
-                        parent.visibility = View.VISIBLE
-                        activeWebView = parent
                         popup.destroy()
                         return false
                     }
@@ -682,6 +858,7 @@ fun TeraBoxDownloaderScreen() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     view?.evaluateJavascript(TERABOX_FFMPEG_COMPAT_HOOK, null)
                     view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
+                    view?.evaluateJavascript(TERABOX_POPUP_GUARD_HOOK, null)
                     if (view === activeWebView) {
                         pageLoading = true
                         pageReady = false
@@ -694,6 +871,15 @@ fun TeraBoxDownloaderScreen() {
                     view?.evaluateJavascript(TERABOX_FFMPEG_COMPAT_HOOK, null)
                     view?.evaluateJavascript(TERABOX_NETWORK_DIAGNOSTICS_HOOK, null)
                     view?.evaluateJavascript(TERABOX_BLOB_CAPTURE_HOOK, null)
+                    view?.evaluateJavascript(TERABOX_POPUP_GUARD_HOOK, null)
+                    if (view != null && view !== webView &&
+                        TeraBoxResolver.isBlockedAdUrl(url.orEmpty())
+                    ) {
+                        // Popup that slipped past the URL guard: close it silently.
+                        destroyPopup(view)
+                        noteBlockedPopup()
+                        return
+                    }
                     view?.evaluateJavascript("(document.body ? document.body.innerText : '').slice(0, 5000)") { rawText ->
                         if (rawText.orEmpty().contains("An error occurred during download", true)) {
                             error = "FastDL menampilkan error saat menyiapkan unduhan. File belum diterima aplikasi; periksa pesan JavaScript dan jaringan."
@@ -764,10 +950,35 @@ fun TeraBoxDownloaderScreen() {
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val scheme = request?.url?.scheme?.lowercase(Locale.ROOT) ?: return false
-                    if (scheme == "https" || scheme == "http" || scheme == "about" || scheme == "javascript") return false
-                    Toast.makeText(context, "Tautan eksternal diblokir demi keamanan.", Toast.LENGTH_SHORT).show()
-                    return true
+                    val rawUrl = request?.url?.toString().orEmpty()
+                    val scheme = request?.url?.scheme?.lowercase(Locale.ROOT).orEmpty()
+                    val host = request?.url?.host.orEmpty()
+                    val isPopup = view != null && view !== webView
+
+                    // Ad networks, Play Store and app-store deep links are blocked silently.
+                    if (TeraBoxResolver.isBlockedAdUrl(rawUrl)) {
+                        if (isPopup) destroyPopup(view!!)
+                        noteBlockedPopup()
+                        return true
+                    }
+                    if (scheme != "https" && scheme != "http" && scheme != "about" && scheme != "javascript") {
+                        return true
+                    }
+                    if (isPopup && scheme != "about" && !TeraBoxResolver.isAllowedFlowHost(host)) {
+                        // Popup left the allowed flow (ad/tracker/unknown host): close it.
+                        destroyPopup(view!!)
+                        noteBlockedPopup()
+                        return true
+                    }
+                    if (isPopup && scheme != "about" && activeWebView !== view) {
+                        // Validated popup: promote it to the active page.
+                        webViews.forEach { page -> if (page !== view) page.visibility = View.GONE }
+                        view!!.visibility = View.VISIBLE
+                        activeWebView = view
+                        pageHint = "Halaman lanjutan dibuka di dalam WebView."
+                        refreshBackState()
+                    }
+                    return false
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, loadError: WebResourceError?) {
@@ -873,7 +1084,13 @@ fun TeraBoxDownloaderScreen() {
         }
     }
 
-    BackHandler(enabled = webViewVisible) { goBackOnePage() }
+    BackHandler(enabled = webViewVisible) {
+        if (contentView == TeraBoxContentView.Webview) {
+            contentView = TeraBoxContentView.Panel
+        } else {
+            goBackOnePage()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().background(SlateCanvas).padding(12.dp),
@@ -889,7 +1106,7 @@ fun TeraBoxDownloaderScreen() {
         }
         Card(colors = CardDefaults.cardColors(containerColor = SlateElevated), shape = RoundedCornerShape(14.dp)) {
             Column(
-                Modifier.fillMaxWidth().padding(if (webViewVisible) 8.dp else 12.dp),
+                Modifier.fillMaxWidth().padding(if (contentView == TeraBoxContentView.Webview) 8.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!webViewVisible) {
@@ -917,9 +1134,23 @@ fun TeraBoxDownloaderScreen() {
                         }
                     }
                 } else {
-                    // While browsing, keep only a compact toolbar so the WebView
-                    // gets almost the full screen height. The full control panel
-                    // can still be expanded with the "Panel" toggle.
+                    // Panel / Webview toggle is always visible while the flow runs.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TeraBoxViewModeTab(
+                            label = "Panel",
+                            selected = contentView == TeraBoxContentView.Panel,
+                            modifier = Modifier.weight(1f)
+                        ) { contentView = TeraBoxContentView.Panel }
+                        TeraBoxViewModeTab(
+                            label = "Webview",
+                            selected = contentView == TeraBoxContentView.Webview,
+                            modifier = Modifier.weight(1f)
+                        ) { contentView = TeraBoxContentView.Webview }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -950,16 +1181,8 @@ fun TeraBoxDownloaderScreen() {
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "Muat ulang")
                         }
-                        Text(
-                            if (controlsExpanded) "Ringkas" else "Panel",
-                            color = AccentCyan,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier
-                                .clickable { controlsExpanded = !controlsExpanded }
-                                .padding(horizontal = 4.dp, vertical = 8.dp)
-                        )
                     }
-                    if (controlsExpanded) {
+                    if (contentView == TeraBoxContentView.Panel) {
                         TeraBoxStageIndicator(
                             currentStage = currentStage,
                             completedStages = completedStages.toSet(),
@@ -982,6 +1205,38 @@ fun TeraBoxDownloaderScreen() {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    } else {
+                        autoRevealNote?.let { note ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AccentCyan.copy(alpha = 0.12f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    note,
+                                    color = AccentCyan,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Button(
+                                    onClick = ::continueAutomation,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AccentCyan,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text("Lanjutkan otomatis")
+                                }
+                            }
+                        }
+                        Text(
+                            "Mode Webview: halaman manual ditampilkan. Tutup popup yang menghalangi proses, " +
+                                "lalu tekan “Lanjutkan otomatis” untuk kembali ke Panel.",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
                 error?.let {
@@ -995,11 +1250,22 @@ fun TeraBoxDownloaderScreen() {
                 }
             }
         }
+        if (webViewVisible && contentView == TeraBoxContentView.Webview) {
+            TeraBoxStageIndicator(
+                currentStage = currentStage,
+                completedStages = completedStages.toSet(),
+                loading = pageLoading
+            )
+        }
         // WebView stays attached and active in the background so the site's JS
-        // keeps running, but it is not shown to the user: the app drives the flow.
+        // keeps running. It is only shown when the user opens the Webview tab.
         AndroidView(
             factory = { webContainer },
-            modifier = Modifier.size(1.dp).alpha(0f)
+            modifier = if (webViewVisible && contentView == TeraBoxContentView.Webview) {
+                Modifier.fillMaxWidth().weight(1f)
+            } else {
+                Modifier.size(1.dp).alpha(0f)
+            }
         )
         DownloadProgressCard()
         if (!webViewVisible) {
@@ -1009,6 +1275,30 @@ fun TeraBoxDownloaderScreen() {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+@Composable
+private fun TeraBoxViewModeTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) AccentCyan.copy(alpha = 0.16f) else SlateCanvas)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) AccentCyan else TextSecondary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
     }
 }
 
