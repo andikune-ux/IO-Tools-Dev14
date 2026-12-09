@@ -143,6 +143,44 @@ class LinkBypassResolverTest {
     }
 
     @Test
+    fun parsesSflEntryFormAndRejectsUntrustedBackendHosts() {
+        val html = """<form action="https://app.khaddavi.net/redirect.php" method="GET">
+            <input type="hidden" name="ray_id" value="ray123">
+            <input type="hidden" name="alias" value="LZ4aE">
+        </form>"""
+        assertEquals(
+            SflLinkBypassHandler.EntryForm("https://app.khaddavi.net/redirect.php", "ray123", "LZ4aE"),
+            SflLinkBypassHandler.parseEntryForm(html, "https://sfl.gl/LZ4aE")
+        )
+        val hostile = html.replace("app.khaddavi.net", "app.khaddavi.net.evil.example")
+        assertNull(SflLinkBypassHandler.parseEntryForm(hostile, "https://sfl.gl/LZ4aE"))
+        val postForm = html.replace("method=\"GET\"", "method=\"POST\"")
+        assertNull(SflLinkBypassHandler.parseEntryForm(postForm, "https://sfl.gl/LZ4aE"))
+    }
+
+    @Test
+    fun restrictsSflAndBackendHostsToExactDomains() {
+        assertTrue(SflLinkBypassHandler.isSflHost("https://sfl.gl/abc"))
+        assertTrue(SflLinkBypassHandler.isSflHost("https://www.sfl.gl/abc"))
+        assertFalse(SflLinkBypassHandler.isSflHost("https://sfl.gl.evil.example/abc"))
+        assertFalse(SflLinkBypassHandler.isSflHost("https://evil-sfl.gl/abc"))
+        assertTrue(SflLinkBypassHandler.isAppHost("https://app.khaddavi.net/redirect.php"))
+        assertFalse(SflLinkBypassHandler.isAppHost("https://app.khaddavi.net.evil.example/redirect.php"))
+    }
+
+    @Test
+    fun extractsOnlySafeStaticTargetFromSflReadyPage() {
+        val html = """<script>window.location.href = "https:\\/\\/destination.example\\/file";</script>"""
+        assertEquals(
+            "https://destination.example/file",
+            SflLinkBypassHandler.extractReadyTarget(html, "https://sfl.gl/ready/go?t=abc")
+        )
+        val unsafe = """<script>window.location.href = "javascript:alert(1)";</script>"""
+        assertNull(SflLinkBypassHandler.extractReadyTarget(unsafe, "https://sfl.gl/ready/go?t=abc"))
+        assertNull(SflLinkBypassHandler.extractReadyTarget(html, "https://sfl.gl.evil.example/ready/go"))
+    }
+
+    @Test
     fun enforcesRedirectAndResponseLimits() {
         assertEquals(10, MAX_REDIRECTS)
         assertEquals(512 * 1024, MAX_RESPONSE_BYTES)
