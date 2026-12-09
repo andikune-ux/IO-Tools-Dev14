@@ -169,12 +169,12 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
         if (script.length > 128 * 1024) continue
         val candidates = patterns.mapNotNull { it.find(script)?.groupValues?.get(2) }
         for (raw in candidates) {
-            val decoded = raw.replace("\\/", "/")
-                .replace("\\u0026", "&", ignoreCase = true)
-                .replace("\\u003d", "=", ignoreCase = true)
-                .replace("\\x3a", ":", ignoreCase = true)
-                .replace("\\x2f", "/", ignoreCase = true)
-                .replace("\\'", "'").replace("\\\"", "\"")
+            val decoded = raw.replace("\/", "/")
+                .replace("\u0026", "&", ignoreCase = true)
+                .replace("\u003d", "=", ignoreCase = true)
+                .replace("\x3a", ":", ignoreCase = true)
+                .replace("\x2f", "/", ignoreCase = true)
+                .replace("\'", "'").replace("\\"", "\"")
             val absolute = runCatching { URI(baseUrl).resolve(decoded).toString() }.getOrNull() ?: continue
             val safe = normalizeHttpUrl(absolute)
             if (safe != null && safe != baseUrl) return safe
