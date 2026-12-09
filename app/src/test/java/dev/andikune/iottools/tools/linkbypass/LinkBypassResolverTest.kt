@@ -131,6 +131,20 @@ class LinkBypassResolverTest {
         assertNull(parseLinkvertiseAccessToken("""{"data":{}}"""))
     }
 
+
+    @Test
+    fun extractsOuoStaticMetaAndJavascriptTargetsWithoutExecutingPageCode() {
+        val meta = """<html><head><meta content="0;url=https://destination.example/final"></head></html>"""
+        assertEquals("https://destination.example/final", extractOuoStaticTarget(meta, "https://ouo.io/start"))
+        val relative = """<meta content="0; url='../final'">"""
+        assertEquals("https://ouo.io/final", extractOuoStaticTarget(relative, "https://ouo.io/start/"))
+        val script = """<script>window.location = "/final";</script>"""
+        assertEquals("https://ouo.io/final", extractOuoStaticTarget(script, "https://ouo.io/start"))
+        val unsafe = """<meta content="0;url=javascript:alert(1)">"""
+        assertNull(extractOuoStaticTarget(unsafe, "https://ouo.io/start"))
+        assertNull(extractOuoStaticTarget("<html>verification required</html>", "https://ouo.io/start"))
+    }
+
     @Test
     fun enforcesRedirectAndResponseLimits() {
         assertEquals(10, MAX_REDIRECTS)
