@@ -405,15 +405,23 @@ fun UcBrowserDownloaderScreen() {
                     UcBrowserDownloadService.fileNameFromUrl(normalized)
                 }
                 saveToolLinkHistory(context, "ucbrowser", normalized, resolvedName)
+                val downloadTitle = "UC Browser · " + resolvedName
                 AppDownloadManager.startDownload(
                     context = context,
                     directUrl = normalized,
                     suggestedFileName = resolvedName,
-                    title = "UC Browser · " + resolvedName,
+                    title = downloadTitle,
                     mimeType = mime,
                     outputDirectory = "IO Tools/UC Browser"
                 )
-                directMessage = "Tautan siap diunduh."
+                val startedState = AppDownloadManager.downloadState.value
+                directMessage = when {
+                    startedState.title == downloadTitle && startedState.status == DownloadStatus.ERROR ->
+                        startedState.errorMessage ?: "Layanan unduhan gagal dimulai."
+                    startedState.title == downloadTitle && startedState.isDownloading ->
+                        "Unduhan dimulai. Pantau progres di bawah."
+                    else -> "Permintaan unduhan belum dimulai. Periksa status unduhan dan coba lagi."
+                }
             }.onFailure { failure ->
                 directMessage = failure.message ?: "Tautan tidak dapat digunakan sebagai file unduhan."
             }
