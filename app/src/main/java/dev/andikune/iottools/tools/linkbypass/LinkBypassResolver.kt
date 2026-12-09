@@ -3,6 +3,8 @@ package dev.andikune.iottools.tools.linkbypass
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import android.util.Base64
 import java.net.IDN
 import java.net.Inet4Address
@@ -333,9 +335,8 @@ private fun postLinkvertiseGraphQl(
         .put("operationName", operationName)
         .put("query", query)
         .put("variables", variables)
-    val body = okhttp3.RequestBody.create(
-        okhttp3.MediaType.parse("application/json; charset=utf-8"),
-        payload.toString()
+    val body = payload.toString().toRequestBody(
+        "application/json; charset=utf-8".toMediaType()
     )
     val request = Request.Builder()
         .url("https://publisher.linkvertise.com/graphql")
