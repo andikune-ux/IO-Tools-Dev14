@@ -83,6 +83,22 @@ class LinkBypassResolverTest {
     }
 
     @Test
+    fun decodesAdflyYsmmFixtureAndRejectsUnsafeTargets() {
+        val token = "zl/U7C4YK+GE1RlIQkdl+yipaIUpC+HnlJ9xLHac/1mkAzhrVFIgPmO79IzdRbtC"
+        assertEquals("https://destination.example/file", decodeAdflyYsmm(token))
+        assertNull(decodeAdflyYsmm("not-a-valid-ysmm-token"))
+        val unsafeHtml = """<script>var ysmm = '$(token)';</script>"""
+        assertNull(extractAdflyTarget(unsafeHtml.replace("$(token)", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")))
+    }
+
+    @Test
+    fun extractsAdflyTokenFromHtmlFixture() {
+        val html = """<script>var ysmm = 'zl/U7C4YK+GE1RlIQkdl+yipaIUpC+HnlJ9xLHac/1mkAzhrVFIgPmO79IzdRbtC';</script>"""
+        assertEquals("https://destination.example/file", extractAdflyTarget(html))
+        assertNull(extractAdflyTarget("<html>no ysmm here</html>"))
+    }
+
+    @Test
     fun enforcesRedirectAndResponseLimits() {
         assertEquals(10, MAX_REDIRECTS)
         assertEquals(512 * 1024, MAX_RESPONSE_BYTES)
