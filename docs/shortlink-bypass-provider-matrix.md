@@ -14,7 +14,7 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | rebrand.ly | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | shorturl.at | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | v.gd | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
-| linkvertise.com | Generic redirects + static HTML hints only | Dedicated first-party GraphQL flow, implemented with OkHttp; no third-party relay | Not implemented; endpoint/schema must be revalidated with a real sample |
+| linkvertise.com | Generic redirects + static HTML hints only | First-party GraphQL `linkByIdentifier` lookup through OkHttp; accept only a complete HTTP(S) destination URL | Kotlin handler added; fails closed if API returns only a hostname or changes schema; live sample required |
 | ouo.io / ouo.press | Generic redirects + static HTML hints | Improve provider-specific HTML extraction only when fixtures prove it | No form submission or challenge circumvention |
 | exe.io | Generic redirects + static HTML hints | Keep generic until a verified native handler is found | No verified handler in audited source |
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
@@ -59,7 +59,7 @@ A provider is not marked supported until both deterministic unit tests and a liv
 - [x] Add SFL to provider recognition.
 - [x] Add tests for SFL recognition and reject lookalike hostnames.
 - [x] Port AdFly ysmm decoding into Kotlin with strict URL validation and deterministic fixture tests.
-- [ ] Implement dedicated Linkvertise handler.
+- [x] Implement first-party Linkvertise GraphQL lookup with strict destination validation.
 - [ ] Add fixture-backed Ouo handler tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
 - [ ] Implement isolated SFL WebView fallback.
@@ -68,4 +68,4 @@ A provider is not marked supported until both deterministic unit tests and a liv
 
 ## Upstream attribution and license handling
 
-The KaramelliS reference project declares MIT. The AdFly ysmm decoding algorithm was adapted into Kotlin; retain attribution to [KaramelliS/shortlink-bypass](https://github.com/KaramelliS/shortlink-bypass) and its MIT license when redistributing this adaptation. The SFL userscript reference declares GPL-3.0; do not copy its implementation into this project without a separate GPL compatibility decision. This matrix records behavior and integration requirements, not copied source code.
+The KaramelliS reference project declares MIT. The Linkvertise GraphQL lookup structure was independently reimplemented from [warungerik/bypass-linkvertise](https://github.com/warungerik/bypass-linkvertise), which declares MIT; retain its copyright and license notice if redistributing copied portions. The AdFly ysmm decoding algorithm was adapted into Kotlin; retain attribution to [KaramelliS/shortlink-bypass](https://github.com/KaramelliS/shortlink-bypass) and its MIT license when redistributing this adaptation. The SFL userscript reference declares GPL-3.0; do not copy its implementation into this project without a separate GPL compatibility decision. This matrix records behavior and integration requirements, not copied source code.
