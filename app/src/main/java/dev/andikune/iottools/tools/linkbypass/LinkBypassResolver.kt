@@ -143,7 +143,7 @@ internal fun detectLinkProvider(url: String): String {
         "is.gd" to "is.gd", "cutt.ly" to "Cuttly", "rebrand.ly" to "Rebrandly",
         "shorturl.at" to "ShortURL", "v.gd" to "V.GD", "linkvertise.com" to "Linkvertise",
         "ouo.io" to "Ouo", "ouo.press" to "Ouo", "exe.io" to "Exe.io",
-        "shrinkme.io" to "ShrinkMe", "adf.ly" to "AdFly"
+        "shrinkme.io" to "ShrinkMe", "adf.ly" to "AdFly", "sfl.gl" to "SFL"
     )
     return providers.firstOrNull { (domain, _) -> host == domain || host.endsWith(".$domain") }
         ?.second ?: if (host.isBlank()) "Unknown" else host
