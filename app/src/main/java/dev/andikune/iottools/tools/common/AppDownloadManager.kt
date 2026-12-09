@@ -726,7 +726,7 @@ object AppDownloadManager {
             var pending: MediaStoreSaver.PendingOutput? = null
             try {
                 val total = sourceFile.length()
-                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectory ?: outputDirectoryForTitle(title))
+                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectoryForTitle(title))
                     ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Penyimpanan Internal/${outputDirectoryForTitle(title)}.")
                 pending = output
                 var copied = 0L
