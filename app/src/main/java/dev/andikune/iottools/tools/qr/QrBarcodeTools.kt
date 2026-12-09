@@ -208,11 +208,11 @@ fun QrBarcodeTools() {
                                         image,
                                         MediaStoreSaver.timestampName("QR_Barcode", "png"),
                                         Bitmap.CompressFormat.PNG,
-                                        "IO Tools/QR & Barcode"
+                                        "IO Tools/QR Barcode"
                                     )
                                     Toast.makeText(
                                         context,
-                                        if (saved != null) "Gambar tersimpan di Penyimpanan Internal/IO Tools/QR & Barcode." else "Gagal menyimpan gambar.",
+                                        if (saved != null) "Gambar tersimpan di Penyimpanan Internal/IO Tools/QR Barcode." else "Gagal menyimpan gambar.",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 },
@@ -289,7 +289,7 @@ fun QrBarcodeTools() {
                                         image,
                                         MediaStoreSaver.timestampName("QR_Barcode", "png"),
                                         Bitmap.CompressFormat.PNG,
-                                        "IO Tools/QR & Barcode"
+                                        "IO Tools/QR Barcode"
                                     )
                                     if (saved != null) shareUri(context, saved, "image/png")
                                 },
