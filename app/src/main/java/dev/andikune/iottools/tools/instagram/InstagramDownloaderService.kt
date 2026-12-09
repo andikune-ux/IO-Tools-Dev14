@@ -130,7 +130,8 @@ object InstagramDownloaderService {
             if (mediaItem.isVideo) "video/mp4" else "image/jpeg",
             customHeaders = mapOf("Referer" to "https://www.instagram.com/"),
             acceptedContentTypes = if (mediaItem.isVideo) emptySet() else
-                setOf("image/webp", "image/png", "image/avif")
+                setOf("image/webp", "image/png", "image/avif"),
+            outputDirectory = "IO Tools/Instagram"
         )
     }
 
