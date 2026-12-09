@@ -291,10 +291,11 @@ fun UcBrowserDownloaderScreen() {
         }
     }
 
-    fun downloadSelected() {
+    fun downloadSelected(retryIds: Set<String>? = null) {
         val activeClient = client ?: return
         val activePwdId = pwdId ?: return
-        val chosen = entries.filter { !it.isDirectory && it.fid in selectedIds }
+        val idsToDownload = retryIds ?: selectedIds
+        val chosen = entries.filter { !it.isDirectory && it.fid in idsToDownload }
         if (chosen.isEmpty() || queueActive || globalDownload.isDownloading) return
         UcBrowserQueue.active.value = true
         UcBrowserQueue.cancelAfterCurrent.value = false
@@ -316,6 +317,7 @@ fun UcBrowserDownloaderScreen() {
                     val mime = UcDriveClient.mimeTypeForFileName(name)
                     val validation = AppDownloadManager.validateDirectFile(info.url, mime)
                     validation.getOrElse { throw it }
+                    if (UcBrowserQueue.cancelAfterCurrent.value) return@forEachIndexed
                     val title = "UC Drive · " + (index + 1) + "/" + chosen.size + " · " + name
                     AppDownloadManager.startDownload(
                         context = context,
@@ -743,10 +745,7 @@ fun UcBrowserDownloaderScreen() {
                 ) { Text("Hentikan antrean setelah unduhan aktif selesai") }
             } else if (failedIds.isNotEmpty()) {
                 TextButton(
-                    onClick = {
-                        selectedIds = failedIds.toSet()
-                        downloadSelected()
-                    },
+                    onClick = { downloadSelected(failedIds.toSet()) },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Coba ulang " + failedIds.size + " media gagal") }
             }
