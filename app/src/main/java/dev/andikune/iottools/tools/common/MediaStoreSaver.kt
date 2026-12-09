@@ -390,7 +390,7 @@ object MediaStoreSaver {
         val parts = raw.replace('\\', '/').split('/')
             .map { it.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().trim('.') }
             .filter { it.isNotBlank() && it != "." && it != ".." }
-        return parts.joinToString("/").ifBlank { "IO-Tools" }
+        return parts.joinToString("/").ifBlank { "IO Tools/Lainnya" }
     }
 
     private fun createLegacyFile(baseDirectory: String, subDirectory: String, original: String): File? {
