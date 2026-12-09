@@ -304,27 +304,44 @@ fun UcBrowserDownloaderScreen() {
         val chosen = entries.filter { !it.isDirectory && it.fid in idsToDownload }
         if (chosen.isEmpty() || queueActive || globalDownload.isDownloading) return
         UcBrowserQueue.active.value = true
+        UcBrowserQueue.paused.value = false
         UcBrowserQueue.cancelAfterCurrent.value = false
+        UcBrowserQueue.pendingItems.value = chosen
+        UcBrowserQueue.currentItem.value = null
         UcBrowserQueue.failedIds.value = emptyList()
         queueSummary = null
         UcBrowserQueue.scope.launch {
             var completed = 0
+            var processed = 0
+            val total = chosen.size
             val failures = ArrayList<String>()
             val failedIds = ArrayList<String>()
-            chosen.forEachIndexed { index, item ->
-                if (UcBrowserQueue.cancelAfterCurrent.value) return@forEachIndexed
+            while (UcBrowserQueue.pendingItems.value.isNotEmpty() &&
+                !UcBrowserQueue.cancelAfterCurrent.value
+            ) {
+                if (UcBrowserQueue.paused.value) {
+                    UcBrowserQueue.paused.first { !it || UcBrowserQueue.cancelAfterCurrent.value }
+                    if (UcBrowserQueue.cancelAfterCurrent.value) break
+                }
+                val item = UcBrowserQueue.pendingItems.value.firstOrNull() ?: break
+                UcBrowserQueue.pendingItems.value = UcBrowserQueue.pendingItems.value.drop(1)
+                UcBrowserQueue.currentItem.value = item
+                processed++
                 try {
                     if (AppDownloadManager.downloadState.value.isDownloading) {
-                        throw IllegalStateException("Download lain sedang berjalan; item ini dilewati agar tidak bentrok.")
+                        throw IllegalStateException("Unduhan lain sedang berjalan; item ini dilewati agar tidak bentrok.")
                     }
-                    message = "Menyiapkan " + (index + 1) + "/" + chosen.size + ": " + item.fileName
+                    message = "Menyiapkan $processed/$total: ${item.fileName}"
                     val info = activeClient.getDownloadInfo(activePwdId, item.fid, passcode)
                     val name = info.fileName.ifBlank { item.fileName }
                     val mime = UcDriveClient.mimeTypeForFileName(name)
                     val validation = AppDownloadManager.validateDirectFile(info.url, mime)
                     validation.getOrElse { throw it }
-                    if (UcBrowserQueue.cancelAfterCurrent.value) return@forEachIndexed
-                    val title = "UC Drive · " + (index + 1) + "/" + chosen.size + " · " + name
+                    if (UcBrowserQueue.cancelAfterCurrent.value) {
+                        UcBrowserQueue.pendingItems.value = listOf(item) + UcBrowserQueue.pendingItems.value
+                        break
+                    }
+                    val title = "UC Drive · $processed/$total · $name"
                     AppDownloadManager.startDownload(
                         context = context,
                         directUrl = info.url,
@@ -349,14 +366,20 @@ fun UcBrowserDownloaderScreen() {
                 } catch (failure: Exception) {
                     failures += item.fileName + ": " + (failure.message ?: "gagal")
                     failedIds += item.fid
+                } finally {
+                    UcBrowserQueue.currentItem.value = null
                 }
             }
             UcBrowserQueue.failedIds.value = failedIds
             val stopped = UcBrowserQueue.cancelAfterCurrent.value
-            queueSummary = completed.toString() + " dari " + chosen.size + " media berhasil diunduh." +
-                (if (stopped) " Antrean dihentikan setelah item aktif selesai." else "") +
+            val remaining = UcBrowserQueue.pendingItems.value.size
+            queueSummary = "$completed dari $total media berhasil diunduh." +
+                (if (stopped) " Antrean dihentikan; $remaining media belum diproses." else "") +
                 (if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else "")
             message = queueSummary
+            UcBrowserQueue.pendingItems.value = emptyList()
+            UcBrowserQueue.currentItem.value = null
+            UcBrowserQueue.paused.value = false
             UcBrowserQueue.active.value = false
         }
     }
