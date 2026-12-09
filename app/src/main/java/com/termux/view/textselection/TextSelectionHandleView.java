@@ -1,6 +1,7 @@
 package com.termux.view.textselection;
 
 import android.annotation.SuppressLint;
+import dev.andikune.iottools.R;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
