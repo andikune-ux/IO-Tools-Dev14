@@ -200,7 +200,8 @@ internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
     val metaTags = Regex("""(?is)<meta\b[^>]*>""").findAll(html)
     for (match in metaTags) {
         val tag = match.value
-        val directUrl = metaAttribute(tag, "url")
+        // Parse the content attribute only. Searching for a standalone "url"
+        // attribute can accidentally match url= embedded inside content="...".
         val content = metaAttribute(tag, "content")
         val contentUrl = content?.let {
             val value = Regex("""(?is)(?:^|;)\s*url\s*=\s*(.*?)\s*$""")
@@ -208,7 +209,7 @@ internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
                 ?.trim('"', '\'')
             value?.takeIf { target -> target.isNotBlank() && target.length <= 4096 }
         }
-        val rawTarget = directUrl ?: contentUrl ?: continue
+        val rawTarget = contentUrl ?: continue
         val absolute = runCatching { URI(baseUrl).resolve(rawTarget).toString() }.getOrNull() ?: continue
         normalizeHttpUrl(absolute)?.let { if (it != baseUrl) return it }
     }
