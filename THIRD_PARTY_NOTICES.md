@@ -47,3 +47,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Terminal emulator and PTY library
+
+IO Tools uses the `terminal-view` and `terminal-emulator` modules from Termux solely as an embedded terminal renderer/emulator and pseudoterminal (PTY) bridge. IO Tools does not bundle the Termux application, its package manager, or its Linux bootstrap.
+
+- Upstream: https://github.com/termux/termux-app
+- Pinned upstream commit: https://github.com/termux/termux-app/commit/8629e632fcb95da272221be327db653fb24befe9
+- Modules: `terminal-view`, `terminal-emulator`
+- License: Apache License 2.0 (the upstream repository explicitly identifies these two modules as Apache-2.0 exceptions to the GPL-3.0-only application license).
+- Runtime: launches only Android's system shell at `/system/bin/sh`; it does not execute downloaded binaries from the app's writable data directory.
+
+The upstream Apache-2.0 license text is included in `app/licenses/Apache-2.0-Terminal-Emulator.txt`. No Termux app code or Termux package bootstrap is included.

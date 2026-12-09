@@ -36,3 +36,8 @@
 -dontwarn java.beans.**
 -dontwarn javax.script.**
 -dontwarn jdk.dynalink.**
+
+# JNI resolves these native methods by their original names.
+-keep class com.termux.terminal.JNI { *; }
+-keep class com.termux.terminal.TerminalSession { *; }
+-keep class com.termux.view.TerminalView { *; }
