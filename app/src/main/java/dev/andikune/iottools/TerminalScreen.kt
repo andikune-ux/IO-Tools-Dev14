@@ -95,7 +95,8 @@ fun TerminalScreen() {
             }
 
             override fun setTerminalShellPid(session: TerminalSession, pid: Int) {
-                shellStatus.value = "PTY · PID $pid"
+                shellReady.value = pid > 0
+                shellStatus.value = if (pid > 0) "PTY · PID $pid" else "PTY START FAILED"
             }
 
             override fun onBell(session: TerminalSession) = Unit
@@ -175,8 +176,6 @@ fun TerminalScreen() {
             override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
 
             override fun onEmulatorSet() {
-                shellReady.value = true
-                shellStatus.value = "PTY ACTIVE"
                 viewRef.value?.setTerminalCursorBlinkerState(true, true)
             }
 
