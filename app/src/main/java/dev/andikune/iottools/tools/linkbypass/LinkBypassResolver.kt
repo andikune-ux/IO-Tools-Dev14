@@ -253,21 +253,143 @@ internal fun parseLinkvertiseIdentifier(rawUrl: String): LinkvertiseIdentifier? 
     return LinkvertiseIdentifier(userId, slug)
 }
 
-/**
- * Parses only a complete destination URL. target_host is often just a hostname,
- * which is insufficient to reconstruct the publisher's original path/query safely.
- */
-internal fun parseLinkvertiseGraphQlDestination(json: String): String? {
+
+/** Parse a GraphQL field only when the response is valid and contains no errors. */
+private fun linkvertisePayload(json: String, objectName: String, fieldName: String): String? {
     if (json.length > MAX_RESPONSE_BYTES) return null
     val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return null
     if (root.has("errors")) return null
-    val link = root.optJSONObject("data")?.optJSONObject("linkByIdentifier") ?: return null
-    val candidates = listOf(link.optString("url"), link.optString("target_host"))
-    return candidates.firstNotNullOfOrNull { value ->
-        val candidate = value.trim().takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
-            ?: return@firstNotNullOfOrNull null
-        normalizeHttpUrl(candidate)
+    val value = root.optJSONObject("data")?.optJSONObject(objectName)?.optString(fieldName)
+        ?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+    return value
+}
+
+internal fun parseLinkvertiseAccessToken(json: String): String? =
+    linkvertisePayload(json, "getDetailPageContent", "access_token")
+
+internal fun parseLinkvertiseTargetToken(json: String): String? =
+    linkvertisePayload(json, "completeDetailPageContent", "TARGET")
+
+internal fun parseLinkvertiseFinalUrl(json: String): String? =
+    linkvertisePayload(json, "getDetailPageTarget", "url")?.let(::normalizeHttpUrl)
+
+private class LinkvertiseCookieJar : okhttp3.CookieJar {
+    private val cookies = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Cookie>()
+
+    override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+        cookies.forEach { cookie ->
+            val key = "${cookie.name}|${cookie.domain}|${cookie.path}"
+            if (cookie.expiresAt <= System.currentTimeMillis()) this.cookies.remove(key)
+            else this.cookies[key] = cookie
+        }
     }
+
+    override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> {
+        val now = System.currentTimeMillis()
+        val result = mutableListOf<okhttp3.Cookie>()
+        val iterator = cookies.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val cookie = entry.value
+            if (cookie.expiresAt <= now) {
+                cookies.remove(entry.key, cookie)
+            } else if (cookie.matches(url)) {
+                result += cookie
+            }
+        }
+        return result
+    }
+}
+
+private fun postLinkvertiseGraphQl(
+    client: OkHttpClient,
+    operationName: String,
+    query: String,
+    variables: org.json.JSONObject
+): String? {
+    val payload = org.json.JSONObject()
+        .put("operationName", operationName)
+        .put("query", query)
+        .put("variables", variables)
+    val body = okhttp3.RequestBody.create(
+        okhttp3.MediaType.parse("application/json; charset=utf-8"),
+        payload.toString()
+    )
+    val request = Request.Builder()
+        .url("https://publisher.linkvertise.com/graphql")
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 IO-Tools/1.4")
+        .header("Accept", "application/json")
+        .header("Origin", "https://linkvertise.com")
+        .header("Referer", "https://linkvertise.com/")
+        .post(body)
+        .build()
+    return try {
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw LinkResolutionException("GraphQL Linkvertise menolak permintaan (HTTP ${response.code}).")
+            }
+            val responseBody = response.body
+                ?: throw LinkResolutionException("Respons GraphQL Linkvertise kosong.")
+            if (responseBody.contentLength() > MAX_RESPONSE_BYTES) {
+                throw LinkResolutionException("Respons GraphQL Linkvertise terlalu besar.")
+            }
+            val source = responseBody.source()
+            val buffer = okio.Buffer()
+            while (buffer.size < MAX_RESPONSE_BYTES &&
+                source.read(buffer, minOf(8192L, MAX_RESPONSE_BYTES - buffer.size)) != -1L
+            ) { }
+            if (!source.exhausted()) {
+                throw LinkResolutionException("Respons GraphQL Linkvertise melebihi batas ukuran.")
+            }
+            buffer.readString(StandardCharsets.UTF_8)
+        }
+    } catch (error: LinkResolutionException) {
+        throw error
+    } catch (error: Exception) {
+        throw LinkResolutionException("Gagal meminta data Linkvertise: ${error.message ?: error.javaClass.simpleName}")
+    }
+}
+
+private fun resolveLinkvertiseDestination(
+    client: OkHttpClient,
+    originalUrl: String,
+    identifier: LinkvertiseIdentifier
+): String {
+    val identification = org.json.JSONObject()
+        .put("userIdAndUrl", org.json.JSONObject()
+            .put("user_id", identifier.userId)
+            .put("url", identifier.slug))
+
+    val detailQuery = "mutation getDetailPageContent(\$a:PublicLinkIdentificationInput!,\$o:String,\$ad:CustomAdOfferProviderAdditionalData!){getDetailPageContent(linkIdentificationInput:\$a,origin:\$o,additional_data:\$ad){access_token}}"
+    val detailVariables = org.json.JSONObject()
+        .put("linkIdentificationInput", identification)
+        .put("origin", "sharing")
+        .put("additional_data", org.json.JSONObject()
+            .put("taboola", org.json.JSONObject()
+                .put("user_id", "fallbackUserId")
+                .put("url", originalUrl)))
+    val accessToken = postLinkvertiseGraphQl(
+        client, "getDetailPageContent", detailQuery, detailVariables
+    )?.let(::parseLinkvertiseAccessToken)
+        ?: throw LinkResolutionException("Linkvertise tidak memberikan access token yang valid.")
+
+    val completeQuery = "mutation completeDetailPageContent(\$a:PublicLinkIdentificationInput!,\$c:CompleteDetailPageContentInput!){completeDetailPageContent(linkIdentificationInput:\$a,completeDetailPageContentInput:\$c){TARGET}}"
+    val completeVariables = org.json.JSONObject()
+        .put("linkIdentificationInput", identification)
+        .put("completeDetailPageContentInput", org.json.JSONObject().put("access_token", accessToken))
+    val targetToken = postLinkvertiseGraphQl(
+        client, "completeDetailPageContent", completeQuery, completeVariables
+    )?.let(::parseLinkvertiseTargetToken)
+        ?: throw LinkResolutionException("Linkvertise gagal menyelesaikan halaman detail.")
+
+    val targetQuery = "mutation getDetailPageTarget(\$a:PublicLinkIdentificationInput!,\$t:String!){getDetailPageTarget(linkIdentificationInput:\$a,token:\$t){url}}"
+    val targetVariables = org.json.JSONObject()
+        .put("linkIdentificationInput", identification)
+        .put("token", targetToken)
+    return postLinkvertiseGraphQl(
+        client, "getDetailPageTarget", targetQuery, targetVariables
+    )?.let(::parseLinkvertiseFinalUrl)
+        ?: throw LinkResolutionException("Linkvertise tidak mengembalikan URL tujuan HTTP/HTTPS yang valid.")
 }
 
 class LinkBypassResolver {
@@ -283,7 +405,7 @@ class LinkBypassResolver {
                 return addresses
             }
         }
-        val client = OkHttpClient.Builder().dns(dns).followRedirects(false).followSslRedirects(false)
+        val client = OkHttpClient.Builder().dns(dns).cookieJar(LinkvertiseCookieJar()).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
         val visited = linkedSetOf<String>()
@@ -296,52 +418,7 @@ class LinkBypassResolver {
                 linkvertiseChecked = true
                 val identifier = parseLinkvertiseIdentifier(current)
                     ?: throw LinkResolutionException("Format tautan Linkvertise tidak dikenali.")
-                val query = """query($input: PublicLinkIdentificationInput!) {
-                    linkByIdentifier(linkIdentificationInput: $input) {
-                        id url target_host title is_premium_only
-                    }
-                }"""
-                val payload = org.json.JSONObject()
-                    .put("query", query)
-                    .put("variables", org.json.JSONObject().put(
-                        "input",
-                        org.json.JSONObject().put(
-                            "userIdAndUrl",
-                            org.json.JSONObject()
-                                .put("user_id", identifier.userId)
-                                .put("url", identifier.slug)
-                        )
-                    ))
-                val requestBody = okhttp3.RequestBody.create(
-                    okhttp3.MediaType.parse("application/json; charset=utf-8"),
-                    payload.toString()
-                )
-                val graphRequest = Request.Builder()
-                    .url("https://publisher.linkvertise.com/graphql")
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 IO-Tools/1.4")
-                    .header("Accept", "application/json")
-                    .header("Origin", "https://linkvertise.com")
-                    .header("Referer", "https://linkvertise.com/")
-                    .post(requestBody)
-                    .build()
-                val graphResponse = try {
-                    client.newCall(graphRequest).execute()
-                } catch (error: Exception) {
-                    throw LinkResolutionException("Gagal meminta data Linkvertise: ${error.message ?: error.javaClass.simpleName}")
-                }
-                val destination = graphResponse.use { response ->
-                    if (!response.isSuccessful) {
-                        throw LinkResolutionException("GraphQL Linkvertise menolak permintaan (HTTP ${response.code}).")
-                    }
-                    val body = response.body ?: throw LinkResolutionException("Respons Linkvertise kosong.")
-                    if (body.contentLength() > MAX_RESPONSE_BYTES) throw LinkResolutionException("Respons Linkvertise terlalu besar.")
-                    val buffer = okio.Buffer()
-                    val source = body.source()
-                    while (buffer.size < MAX_RESPONSE_BYTES && source.read(buffer, minOf(8192L, MAX_RESPONSE_BYTES - buffer.size)) != -1L) { }
-                    if (!source.exhausted()) throw LinkResolutionException("Respons Linkvertise melebihi batas ukuran.")
-                    parseLinkvertiseGraphQlDestination(buffer.readString(StandardCharsets.UTF_8))
-                } ?: throw LinkResolutionException("Linkvertise tidak mengembalikan URL tujuan lengkap. Bisa jadi link memerlukan alur akses resmi atau skema API sudah berubah.")
-                current = destination
+                current = resolveLinkvertiseDestination(client, original, identifier)
                 hops++
                 if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas $MAX_REDIRECTS redirect.")
                 continue
