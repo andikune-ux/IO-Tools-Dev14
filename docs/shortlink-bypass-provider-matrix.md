@@ -15,7 +15,7 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | shorturl.at | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | v.gd | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | linkvertise.com | Generic redirects + static HTML hints only | Three-stage first-party GraphQL flow (`getDetailPageContent` → `completeDetailPageContent` → `getDetailPageTarget`) with in-memory cookies and strict final URL validation | Kotlin three-stage handler added; fails closed on missing tokens, GraphQL errors, or unsafe destination; live sample required |
-| ouo.io / ouo.press | Generic redirects + static HTML hints | Improve provider-specific HTML extraction only when fixtures prove it | No form submission or challenge circumvention |
+| ouo.io / ouo.press | Generic redirects + static HTML hints | Improve provider-specific HTML extraction only when fixtures prove it | Kotlin static meta/JavaScript extraction added with fixture tests; no form submission or challenge circumvention |
 | exe.io | Generic redirects + static HTML hints | Keep generic until a verified native handler is found | No verified handler in audited source |
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
 | adf.ly | Generic redirects + static HTML hints | Local ysmm decoder only if valid fixtures and current samples pass | Kotlin ysmm decoder added with deterministic fixture tests; live provider not yet verified |
@@ -60,7 +60,7 @@ A provider is not marked supported until both deterministic unit tests and a liv
 - [x] Add tests for SFL recognition and reject lookalike hostnames.
 - [x] Port AdFly ysmm decoding into Kotlin with strict URL validation and deterministic fixture tests.
 - [x] Implement three-stage first-party Linkvertise GraphQL flow with cookie continuity and strict destination validation.
-- [ ] Add fixture-backed Ouo handler tests.
+- [x] Add fixture-backed Ouo static meta/JavaScript extraction tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
 - [ ] Implement isolated SFL WebView fallback.
 - [ ] Run full Gradle unit tests and Android build.
