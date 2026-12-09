@@ -452,8 +452,13 @@ class LinkBypassResolver {
                 continue
             }
             val request = Request.Builder().url(current)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 IO-Tools/1.4")
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+                .header("Upgrade-Insecure-Requests", "1")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
                 .header("Range", "bytes=0-${MAX_RESPONSE_BYTES - 1}").get().build()
             val response = try {
                 client.newCall(request).execute()
@@ -471,7 +476,13 @@ class LinkBypassResolver {
                     continue
                 }
                 if (result.code == 404 || result.code == 410) throw LinkResolutionException("Tautan tidak ditemukan atau sudah kedaluwarsa (HTTP ${result.code}).")
-                if (result.code !in 200..299) throw LinkResolutionException("Server menolak permintaan (HTTP ${result.code}).")
+                if (result.code !in 200..299) {
+                    val rejectingHost = runCatching { URI(current).host }.getOrNull() ?: "host tidak diketahui"
+                    throw LinkResolutionException(
+                        "$rejectingHost menolak request resolver (HTTP ${result.code}). " +
+                            "Coba buka tautan di browser; situs mungkin memerlukan sesi browser atau verifikasi."
+                    )
+                }
                 val type = result.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
                 if (type.contains("html") || type.contains("xhtml") || type.isBlank()) {
                     val body = result.body
