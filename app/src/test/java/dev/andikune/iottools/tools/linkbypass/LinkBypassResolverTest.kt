@@ -65,6 +65,9 @@ class LinkBypassResolverTest {
     fun detectsKnownProvidersAndFallsBackToHost() {
         assertEquals("Bitly", detectLinkProvider("https://bit.ly/abc"))
         assertEquals("Linkvertise", detectLinkProvider("https://publisher.linkvertise.com/abc"))
+        assertEquals("SFL", detectLinkProvider("https://sfl.gl/ready/go/abc"))
+        assertEquals("SFL", detectLinkProvider("https://www.sfl.gl/ready/go/abc"))
+        assertEquals("sfl.gl.evil.example", detectLinkProvider("https://sfl.gl.evil.example/abc"))
         assertEquals("custom.example", detectLinkProvider("https://custom.example/path"))
     }
 
