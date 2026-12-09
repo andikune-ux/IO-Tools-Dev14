@@ -19,19 +19,22 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | exe.io | Generic redirects + static HTML hints | Keep generic until a verified native handler is found | No verified handler in audited source |
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
 | adf.ly | Generic redirects + static HTML hints | Local ysmm decoder only if valid fixtures and current samples pass | Kotlin ysmm decoder added with deterministic fixture tests; live provider not yet verified |
-| sfl.gl (added) | Generic redirects + static HTML hints | Dedicated WebView flow; observe only the SFL page and its explicit navigation controls | Provider detection added; bypass flow not implemented |
+| sfl.gl (added) | Generic redirects + static HTML hints | Native first-party API flow: entry form → app.khaddavi.net redirect/article → /api/session → timed /api/verify → /api/go → /ready/go target extraction | Kotlin handler added; only proceeds when CAPTCHA and passcode are absent; live samples still required |
 
 ## SFL implementation boundary
 
-The audited `hollow.node` userscript is a DOM automation script. It modifies global timers and suppresses `window.open`, which is too invasive to port as-is. NSiO should instead use an isolated WebView flow that:
+The Kotlin handler uses the observed first-party SafelinkU flow without copying upstream Python or userscript code:
 
-- matches only `sfl.gl` and its verified first-party redirect hosts;
-- does not globally accelerate timers or disable popup handling;
-- detects and presents the page's normal continuation controls;
-- observes final top-level navigation and validates the destination with the existing HTTP(S), DNS, and redirect safety rules;
-- stops on CAPTCHA, login, or any explicit human-verification challenge rather than attempting to defeat it.
+- accepts only `sfl.gl` / `www.sfl.gl` entry URLs;
+- accepts the observed backend only at exact host `app.khaddavi.net`;
+- parses the GET form's `ray_id` and `alias`, then follows only validated same-flow redirects;
+- uses a per-resolution cookie jar whose domain/path matching prevents cookies from crossing unrelated hosts;
+- calls `/api/session`, waits for the reported step interval, then calls `/api/verify` and `/api/go`;
+- accepts a ready URL only on SFL and extracts a static HTTP(S) navigation target without executing JavaScript;
+- stops when the API requests CAPTCHA or passcode; it does not solve or bypass human verification;
+- does not use an external proxy, bypass relay, login, or API key.
 
-No external bypass relay, account login, or API key is allowed.
+The upstream probe showed a successful sample with `captcha=null`, but plain HTTP clients received Cloudflare 403. OkHttp on Android does not provide curl_cffi-style TLS impersonation, so the native handler may still be blocked by Cloudflare. A 403 must be reported as a limitation, not treated as a successful resolution. No live result is claimed until the supplied links pass on-device.
 
 ## Security requirements
 
@@ -62,9 +65,9 @@ A provider is not marked supported until both deterministic unit tests and a liv
 - [x] Implement three-stage first-party Linkvertise GraphQL flow with cookie continuity and strict destination validation.
 - [x] Add fixture-backed Ouo static meta/JavaScript extraction tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
-- [ ] Implement isolated SFL WebView fallback.
-- [ ] Run full Gradle unit tests and Android build.
-- [ ] Run live provider tests using current sample URLs.
+- [x] Implement native SFL first-party API flow with exact-host validation and CAPTCHA/passcode stop conditions.
+- [ ] Run full Gradle unit tests and Android build for the native SFL handler.
+- [ ] Run live provider tests using current sample URLs, including the two user-provided SFL links.
 
 ## Upstream attribution and license handling
 
