@@ -36,7 +36,7 @@ internal object SflLinkBypassHandler {
 
     internal fun parseEntryForm(html: String, baseUrl: String): EntryForm? {
         if (html.length > MAX_RESPONSE_BYTES) return null
-        val form = Regex("""(?is)<form\\b([^>]*)>(.*?)</form\\s*>""").find(html) ?: return null
+        val form = Regex("""(?is)<form\b([^>]*)>(.*?)</form\s*>""").find(html) ?: return null
         val attrs = form.groupValues[1]
         val method = htmlAttribute(attrs, "method")?.lowercase(Locale.ROOT) ?: "get"
         if (method != "get") return null
@@ -46,7 +46,7 @@ internal object SflLinkBypassHandler {
         if (!isAppHost(action)) return null
 
         val fields = mutableMapOf<String, String>()
-        Regex("""(?is)<input\\b([^>]*)>""").findAll(form.groupValues[2]).forEach { match ->
+        Regex("""(?is)<input\b([^>]*)>""").findAll(form.groupValues[2]).forEach { match ->
             val inputAttrs = match.groupValues[1]
             if (htmlAttribute(inputAttrs, "type")?.equals("hidden", true) != true) return@forEach
             val name = htmlAttribute(inputAttrs, "name")?.takeIf(String::isNotBlank) ?: return@forEach
@@ -66,7 +66,7 @@ internal object SflLinkBypassHandler {
 
     private fun htmlAttribute(attributes: String, name: String): String? {
         val pattern = Regex(
-            """(?is)(?:^|\\s)\${Regex.escape(name)}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))"""
+            """(?is)(?:^|\s)${Regex.escape(name)}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"""
         )
         val match = pattern.find(attributes) ?: return null
         return (1..3).firstNotNullOfOrNull { match.groups[it]?.value }
@@ -100,11 +100,13 @@ internal object SflLinkBypassHandler {
         client: OkHttpClient,
         initialUrl: String,
         allowedHosts: Set<String>,
-        referer: String? = null
+        referer: String? = null,
+        followRedirects: Boolean = true
     ): HttpResult {
         var current = normalizeHttpUrl(initialUrl)
             ?: throw LinkResolutionException("URL permintaan SFL tidak valid.")
-        repeat(MAX_FLOW_REDIRECTS + 1) { hop ->
+        var hops = 0
+        while (true) {
             val host = runCatching { URI(current).host?.lowercase(Locale.ROOT) }.getOrNull()
             if (host !in allowedHosts) throw LinkResolutionException("SFL mengarahkan ke host yang tidak diizinkan.")
             val builder = Request.Builder().url(current)
@@ -113,29 +115,27 @@ internal object SflLinkBypassHandler {
                 .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
                 .get()
             if (referer != null) builder.header("Referer", referer)
-            val result = try {
+            val response = try {
                 client.newCall(builder.build()).execute()
             } catch (error: Exception) {
-                throw LinkResolutionException("Gagal mengakses SFL: \${error.message ?: error.javaClass.simpleName}")
+                throw LinkResolutionException("Gagal mengakses SFL: ${error.message ?: error.javaClass.simpleName}")
             }
-            var redirect = false
-            result.use { response ->
-                if (response.code in setOf(301, 302, 303, 307, 308)) {
-                    if (hop == MAX_FLOW_REDIRECTS) throw LinkResolutionException("Redirect internal SFL terlalu banyak.")
-                    val location = response.header("Location")
+            response.use { result ->
+                if (result.code in setOf(301, 302, 303, 307, 308)) {
+                    if (!followRedirects) return HttpResult(current, result.code, result.headers, "")
+                    if (hops >= MAX_FLOW_REDIRECTS) throw LinkResolutionException("Redirect internal SFL terlalu banyak.")
+                    val location = result.header("Location")
                         ?: throw LinkResolutionException("Redirect SFL tidak memiliki alamat tujuan.")
                     current = normalizeHttpUrl(runCatching { URI(current).resolve(location).toString() }.getOrNull().orEmpty())
                         ?: throw LinkResolutionException("Redirect SFL menuju URL yang tidak aman.")
                     val nextHost = runCatching { URI(current).host?.lowercase(Locale.ROOT) }.getOrNull()
                     if (nextHost !in allowedHosts) throw LinkResolutionException("Redirect SFL menuju host yang tidak diizinkan.")
-                    redirect = true
+                    hops++
                 } else {
-                    return HttpResult(current, response.code, response.headers, readBoundedBody(response))
+                    return HttpResult(current, result.code, result.headers, readBoundedBody(result))
                 }
             }
-            if (!redirect) break
         }
-        throw LinkResolutionException("Redirect SFL tidak dapat diselesaikan.")
     }
 
     private fun postJson(
@@ -157,12 +157,12 @@ internal object SflLinkBypassHandler {
         val response = try {
             client.newCall(request).execute()
         } catch (error: Exception) {
-            throw LinkResolutionException("Gagal menghubungi API SFL: \${error.message ?: error.javaClass.simpleName}")
+            throw LinkResolutionException("Gagal menghubungi API SFL: ${error.message ?: error.javaClass.simpleName}")
         }
         response.use {
             if (!it.isSuccessful) {
                 val reason = if (it.code == 403 || it.code == 429) "SFL/Cloudflare menolak akses" else "API SFL gagal"
-                throw LinkResolutionException("$reason (HTTP \${it.code}). Coba buka tautan melalui browser.")
+                throw LinkResolutionException("$reason (HTTP ${it.code}). Coba buka tautan melalui browser.")
             }
             val text = readBoundedBody(it)
             return runCatching { JSONObject(text) }.getOrElse {
@@ -178,9 +178,9 @@ internal object SflLinkBypassHandler {
 
         val entry = executeGet(client, original, setOf(SFL_HOST, "www.$SFL_HOST"))
         if (entry.code == 403 || entry.code == 429) {
-            throw LinkResolutionException("SFL/Cloudflare menolak koneksi langsung (HTTP \${entry.code}). TLS atau sesi browser mungkin diwajibkan; resolver tidak menggunakan proxy pihak ketiga.")
+            throw LinkResolutionException("SFL/Cloudflare menolak koneksi langsung (HTTP ${entry.code}). TLS atau sesi browser mungkin diwajibkan; resolver tidak menggunakan proxy pihak ketiga.")
         }
-        if (entry.code !in 200..299) throw LinkResolutionException("Halaman awal SFL gagal dibuka (HTTP \${entry.code}).")
+        if (entry.code !in 200..299) throw LinkResolutionException("Halaman awal SFL gagal dibuka (HTTP ${entry.code}).")
         val form = parseEntryForm(entry.body, entry.url)
             ?: throw LinkResolutionException("Form redirect SFL tidak ditemukan atau formatnya berubah.")
 
@@ -190,9 +190,9 @@ internal object SflLinkBypassHandler {
             .addQueryParameter("ray_id", form.rayId)
             .addQueryParameter("alias", form.alias)
             .build().toString()
-        val redirect = executeGet(client, redirectUrl, setOf(APP_HOST), entry.url)
+        val redirect = executeGet(client, redirectUrl, setOf(APP_HOST), entry.url, followRedirects = false)
         if (redirect.code !in setOf(301, 302, 303, 307, 308)) {
-            throw LinkResolutionException("Backend SFL tidak mengembalikan redirect artikel (HTTP \${redirect.code}).")
+            throw LinkResolutionException("Backend SFL tidak mengembalikan redirect artikel (HTTP ${redirect.code}).")
         }
         val articleLocation = redirect.headers["Location"]
             ?: throw LinkResolutionException("Backend SFL tidak memberikan alamat artikel.")
@@ -200,7 +200,7 @@ internal object SflLinkBypassHandler {
             ?: throw LinkResolutionException("Alamat artikel SFL tidak valid.")
         if (!isAppHost(articleUrl)) throw LinkResolutionException("Redirect artikel SFL menuju host yang tidak diizinkan.")
         val article = executeGet(client, articleUrl, setOf(APP_HOST), redirect.url)
-        if (article.code !in 200..299) throw LinkResolutionException("Halaman artikel SFL gagal dibuka (HTTP \${article.code}).")
+        if (article.code !in 200..299) throw LinkResolutionException("Halaman artikel SFL gagal dibuka (HTTP ${article.code}).")
 
         val session = postJson(client, "/api/session", article.url, JSONObject())
         val captcha = if (session.has("captcha") && !session.isNull("captcha")) session.optString("captcha") else ""
@@ -220,7 +220,7 @@ internal object SflLinkBypassHandler {
             idempotencyKey = true
         )
         if (!verify.optString("message").equals("OK", true)) {
-            throw LinkResolutionException("Verifikasi SFL belum berhasil: \${verify.optString("message", "respons tidak dikenal")}.")
+            throw LinkResolutionException("Verifikasi SFL belum berhasil: ${verify.optString("message", "respons tidak dikenal")}.")
         }
 
         val go = postJson(
@@ -234,7 +234,7 @@ internal object SflLinkBypassHandler {
             throw LinkResolutionException("API SFL mengembalikan URL halaman sementara yang tidak dikenal.")
         }
         val ready = executeGet(client, readyUrl, setOf(SFL_HOST, "www.$SFL_HOST"), article.url)
-        if (ready.code !in 200..299) throw LinkResolutionException("Halaman akhir SFL gagal dibuka (HTTP \${ready.code}).")
+        if (ready.code !in 200..299) throw LinkResolutionException("Halaman akhir SFL gagal dibuka (HTTP ${ready.code}).")
         val destination = extractReadyTarget(ready.body, ready.url)
             ?: throw LinkResolutionException("Halaman akhir SFL belum memuat URL tujuan statis. Tidak ada skrip yang dijalankan.")
         if (destination == original || destination == ready.url) {
