@@ -114,14 +114,21 @@ class LinkBypassResolverTest {
     }
 
     @Test
-    fun acceptsOnlyCompleteHttpLinkvertiseDestinations() {
-        val complete = """{"data":{"linkByIdentifier":{"url":"https://destination.example/path?q=1","target_host":"destination.example"}}}"""
-        assertEquals("https://destination.example/path?q=1", parseLinkvertiseGraphQlDestination(complete))
-        val hostOnly = """{"data":{"linkByIdentifier":{"url":"abc","target_host":"destination.example"}}}"""
-        assertNull(parseLinkvertiseGraphQlDestination(hostOnly))
-        val unsafe = """{"data":{"linkByIdentifier":{"url":"javascript:alert(1)","target_host":"destination.example"}}}"""
-        assertNull(parseLinkvertiseGraphQlDestination(unsafe))
-        assertNull(parseLinkvertiseGraphQlDestination("""{"errors":[{"message":"denied"}]}"""))
+    fun parsesEachLinkvertiseGraphQlStageAndRejectsUnsafeFinalUrl() {
+        val access = """{"data":{"getDetailPageContent":{"access_token":"access-token-123"}}}"""
+        assertEquals("access-token-123", parseLinkvertiseAccessToken(access))
+        val target = """{"data":{"completeDetailPageContent":{"TARGET":"target-token-456"}}}"""
+        assertEquals("target-token-456", parseLinkvertiseTargetToken(target))
+        val finalUrl = """{"data":{"getDetailPageTarget":{"url":"https://destination.example/path?q=1"}}}"""
+        assertEquals("https://destination.example/path?q=1", parseLinkvertiseFinalUrl(finalUrl))
+
+        val unsafe = """{"data":{"getDetailPageTarget":{"url":"javascript:alert(1)"}}}"""
+        assertNull(parseLinkvertiseFinalUrl(unsafe))
+        val errors = """{"errors":[{"message":"denied"}]}"""
+        assertNull(parseLinkvertiseAccessToken(errors))
+        assertNull(parseLinkvertiseTargetToken(errors))
+        assertNull(parseLinkvertiseFinalUrl(errors))
+        assertNull(parseLinkvertiseAccessToken("""{"data":{}}"""))
     }
 
     @Test
