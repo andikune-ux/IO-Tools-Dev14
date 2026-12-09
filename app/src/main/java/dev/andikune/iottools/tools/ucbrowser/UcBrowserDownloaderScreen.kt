@@ -90,6 +90,7 @@ private object UcBrowserQueue {
     val cancelAfterCurrent = MutableStateFlow(false)
     val pendingItems = MutableStateFlow<List<UcDriveEntry>>(emptyList())
     val currentItem = MutableStateFlow<UcDriveEntry?>(null)
+    val summary = MutableStateFlow<String?>(null)
     val failedIds = MutableStateFlow<List<String>>(emptyList())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
@@ -115,9 +116,9 @@ fun UcBrowserDownloaderScreen() {
     val queuePaused by UcBrowserQueue.paused.collectAsState()
     val pendingQueue by UcBrowserQueue.pendingItems.collectAsState()
     val currentQueueItem by UcBrowserQueue.currentItem.collectAsState()
+    val queueSummary by UcBrowserQueue.summary.collectAsState()
     val failedIds by UcBrowserQueue.failedIds.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
-    var queueSummary by remember { mutableStateOf<String?>(null) }
 
     var directLink by remember { mutableStateOf("") }
     var directFileName by remember { mutableStateOf("") }
@@ -309,7 +310,7 @@ fun UcBrowserDownloaderScreen() {
         UcBrowserQueue.pendingItems.value = chosen
         UcBrowserQueue.currentItem.value = null
         UcBrowserQueue.failedIds.value = emptyList()
-        queueSummary = null
+        UcBrowserQueue.summary.value = null
         UcBrowserQueue.scope.launch {
             var completed = 0
             var processed = 0
@@ -379,7 +380,7 @@ fun UcBrowserDownloaderScreen() {
             queueSummary = "$completed dari $total media berhasil diunduh." +
                 (if (stopped) " Antrean dihentikan; $remaining media belum diproses." else "") +
                 (if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else "")
-            message = queueSummary
+            message = UcBrowserQueue.summary.value
             UcBrowserQueue.pendingItems.value = emptyList()
             UcBrowserQueue.currentItem.value = null
             UcBrowserQueue.paused.value = false
@@ -835,7 +836,7 @@ fun UcBrowserDownloaderScreen() {
                         ) { Text("Hapus") }
                     }
                 }
-            } else if (failedIds.isNotEmpty()) {
+            } else if (failedIds.isNotEmpty() && entries.any { it.fid in failedIds }) {
                 TextButton(
                     onClick = { downloadSelected(failedIds.toSet()) },
                     modifier = Modifier.fillMaxWidth()
