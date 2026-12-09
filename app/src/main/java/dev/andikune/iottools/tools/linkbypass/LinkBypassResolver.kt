@@ -194,6 +194,29 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
 }
 
 
+/**
+ * Extracts only static Ouo navigation hints. It does not submit forms,
+ * emulate ad timers, or bypass CAPTCHA/human-verification pages.
+ */
+internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
+    if (html.length > MAX_RESPONSE_BYTES) return null
+    val metaTags = Regex("""(?is)<meta\\b[^>]*>""").findAll(html)
+    for (match in metaTags) {
+        val tag = match.value
+        val directUrl = metaAttribute(tag, "url")
+        val content = metaAttribute(tag, "content")
+        val contentUrl = content?.let {
+            Regex("""(?is)(?:^|;)\\s*url\\s*=\\s*['"]?([^'"\\s;>]+)""")
+                .find(it)?.groupValues?.get(1)
+        }
+        val rawTarget = directUrl ?: contentUrl ?: continue
+        val absolute = runCatching { URI(baseUrl).resolve(rawTarget).toString() }.getOrNull() ?: continue
+        normalizeHttpUrl(absolute)?.let { if (it != baseUrl) return it }
+    }
+    return extractJavascriptRedirect(html, baseUrl)
+}
+
+
 
 /**
  * AdFly ysmm decoder adapted from KaramelliS/shortlink-bypass (MIT).
@@ -461,8 +484,13 @@ class LinkBypassResolver {
                         while (buffer.size < MAX_RESPONSE_BYTES && source.read(buffer, minOf(8192L, MAX_RESPONSE_BYTES - buffer.size)) != -1L) { }
                         if (!source.exhausted()) throw LinkResolutionException("Halaman melebihi batas $MAX_RESPONSE_BYTES byte.")
                         val html = buffer.readString(StandardCharsets.UTF_8)
-                        val adflyTarget = if (detectLinkProvider(original) == "AdFly") extractAdflyTarget(html) else null
-                        val metaTarget = adflyTarget ?: extractMetaRefresh(html, current)
+                        val provider = detectLinkProvider(original)
+                        val providerTarget = when (provider) {
+                            "AdFly" -> extractAdflyTarget(html)
+                            "Ouo" -> extractOuoStaticTarget(html, current)
+                            else -> null
+                        }
+                        val metaTarget = providerTarget ?: extractMetaRefresh(html, current)
                         val scriptTarget = if (metaTarget == null) extractJavascriptRedirect(html, current) else null
                         val extractedTarget = metaTarget ?: scriptTarget
                         if (extractedTarget != null) {
