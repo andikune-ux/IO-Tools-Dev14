@@ -111,11 +111,11 @@ fun TerminalScreen() {
             }
 
             override fun getTerminalCursorStyle(): Int? = null
-            override fun logError(tag: String, message: String) = android.util.Log.e("IOTerminal/$tag", message)
-            override fun logWarn(tag: String, message: String) = android.util.Log.w("IOTerminal/$tag", message)
-            override fun logInfo(tag: String, message: String) = android.util.Log.i("IOTerminal/$tag", message)
-            override fun logDebug(tag: String, message: String) = android.util.Log.d("IOTerminal/$tag", message)
-            override fun logVerbose(tag: String, message: String) = android.util.Log.v("IOTerminal/$tag", message)
+            override fun logError(tag: String, message: String): Unit { android.util.Log.e("IOTerminal/$tag", message) }
+            override fun logWarn(tag: String, message: String): Unit { android.util.Log.w("IOTerminal/$tag", message) }
+            override fun logInfo(tag: String, message: String): Unit { android.util.Log.i("IOTerminal/$tag", message) }
+            override fun logDebug(tag: String, message: String): Unit { android.util.Log.d("IOTerminal/$tag", message) }
+            override fun logVerbose(tag: String, message: String): Unit { android.util.Log.v("IOTerminal/$tag", message) }
             override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {
                 android.util.Log.e("IOTerminal/$tag", message, e)
             }
@@ -180,11 +180,11 @@ fun TerminalScreen() {
                 viewRef.value?.setTerminalCursorBlinkerState(true, true)
             }
 
-            override fun logError(tag: String, message: String) = android.util.Log.e("IOTerminalView/$tag", message)
-            override fun logWarn(tag: String, message: String) = android.util.Log.w("IOTerminalView/$tag", message)
-            override fun logInfo(tag: String, message: String) = android.util.Log.i("IOTerminalView/$tag", message)
-            override fun logDebug(tag: String, message: String) = android.util.Log.d("IOTerminalView/$tag", message)
-            override fun logVerbose(tag: String, message: String) = android.util.Log.v("IOTerminalView/$tag", message)
+            override fun logError(tag: String, message: String): Unit { android.util.Log.e("IOTerminalView/$tag", message) }
+            override fun logWarn(tag: String, message: String): Unit { android.util.Log.w("IOTerminalView/$tag", message) }
+            override fun logInfo(tag: String, message: String): Unit { android.util.Log.i("IOTerminalView/$tag", message) }
+            override fun logDebug(tag: String, message: String): Unit { android.util.Log.d("IOTerminalView/$tag", message) }
+            override fun logVerbose(tag: String, message: String): Unit { android.util.Log.v("IOTerminalView/$tag", message) }
             override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {
                 android.util.Log.e("IOTerminalView/$tag", message, e)
             }
