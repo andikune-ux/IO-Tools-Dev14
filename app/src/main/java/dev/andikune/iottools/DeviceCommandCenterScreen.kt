@@ -12,12 +12,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
+import android.net.wifi.WifiManager
+import android.telephony.TelephonyManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +44,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Close
@@ -165,6 +173,12 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var networkExpanded by remember { mutableStateOf(false) }
+    var downloadSpeedMbps by remember { mutableStateOf(0.0) }
+    var uploadSpeedMbps by remember { mutableStateOf(0.0) }
+    var networkRxBytes by remember { mutableStateOf(TrafficStats.getTotalRxBytes()) }
+    var networkTxBytes by remember { mutableStateOf(TrafficStats.getTotalTxBytes()) }
+    var networkDetails by remember { mutableStateOf(readNetworkDetails(context)) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
@@ -274,6 +288,30 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
             delay(5_000)
         }
     }
+    LaunchedEffect(Unit) {
+        var previousRx = TrafficStats.getTotalRxBytes()
+        var previousTx = TrafficStats.getTotalTxBytes()
+        var previousTime = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            delay(1_000)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            val elapsed = (now - previousTime).coerceAtLeast(1L)
+            if (rx >= 0L && previousRx >= 0L) {
+                downloadSpeedMbps = ((rx - previousRx).coerceAtLeast(0L) * 8.0) / (elapsed * 1_000.0)
+                networkRxBytes = rx
+            }
+            if (tx >= 0L && previousTx >= 0L) {
+                uploadSpeedMbps = ((tx - previousTx).coerceAtLeast(0L) * 8.0) / (elapsed * 1_000.0)
+                networkTxBytes = tx
+            }
+            previousRx = rx
+            previousTx = tx
+            previousTime = now
+            networkDetails = readNetworkDetails(context)
+        }
+    }
 
     val dateText = remember(currentTime) {
         java.text.SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("id", "ID")).format(java.util.Date(currentTime))
@@ -315,6 +353,58 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                     }
                     Box(Modifier.size(58.dp).background(Color(0xFF213B53), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Smartphone, null, tint = DashboardCyan, modifier = Modifier.size(30.dp))
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .border(1.dp, Color(0xFF31516B), RoundedCornerShape(20.dp))
+                    .clickable { networkExpanded = !networkExpanded }
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("NETWORK MONITOR", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.size(7.dp).background(DashboardGreen, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                        Text("LIVE", color = DashboardGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ArrowDownward, null, tint = DashboardGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("DOWNLOAD", color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(formatNetworkSpeed(downloadSpeedMbps), color = DashboardGreen, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ArrowUpward, null, tint = DashboardCyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("UPLOAD", color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(formatNetworkSpeed(uploadSpeedMbps), color = DashboardCyan, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (networkExpanded) "Tutup detail" else "Lihat selengkapnya", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        Icon(if (networkExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = Color(0xFF9BAEC3))
+                    }
+                    if (networkExpanded) {
+                        androidx.compose.material3.HorizontalDivider(color = DashboardBorder)
+                        InfoRow("Jenis jaringan", networkDetails.type)
+                        InfoRow("Operator / ISP", networkDetails.provider)
+                        InfoRow("Nama Wi-Fi", networkDetails.wifiName)
+                        InfoRow("IP lokal", networkDetails.localIp)
+                        InfoRow("Kekuatan sinyal", networkDetails.signal)
+                        InfoRow("Total download sejak perangkat menyala", if (networkRxBytes >= 0L) dashboardFormatBytes(networkRxBytes) else "Tidak tersedia")
+                        InfoRow("Total upload sejak perangkat menyala", if (networkTxBytes >= 0L) dashboardFormatBytes(networkTxBytes) else "Tidak tersedia")
                     }
                 }
             }
@@ -570,6 +660,66 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
             }
         )
     }
+}
+
+private data class NetworkDetailsSnapshot(
+    val type: String,
+    val provider: String,
+    val wifiName: String,
+    val localIp: String,
+    val signal: String
+)
+
+private fun readNetworkDetails(context: Context): NetworkDetailsSnapshot {
+    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val isCellular = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    val type = when {
+        capabilities == null -> "Offline"
+        isWifi -> "Wi-Fi"
+        isCellular -> "Data seluler"
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+        else -> "Terhubung"
+    }
+    val provider = if (isCellular) {
+        runCatching {
+            (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager)
+                .networkOperatorName?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "Operator tidak tersedia"
+    } else if (isWifi) {
+        "ISP Wi-Fi tidak disediakan Android"
+    } else {
+        "Tidak tersedia"
+    }
+    val wifiName = if (isWifi) {
+        runCatching {
+            val info = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+            info.ssid?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }?.trim('"')
+        }.getOrNull() ?: "Nama Wi-Fi tidak tersedia"
+    } else {
+        "Tidak terhubung ke Wi-Fi"
+    }
+    val localIp = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { !it.isLoopbackAddress && it.hostAddress?.contains(':') == false }
+            ?.hostAddress ?: "Tidak tersedia"
+    }.getOrDefault("Tidak tersedia")
+    val signal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isWifi) {
+        val dbm = capabilities?.signalStrength ?: Int.MIN_VALUE
+        if (dbm in -127..-1) "$dbm dBm" else "Tidak tersedia"
+    } else {
+        "Tidak tersedia dari sistem"
+    }
+    return NetworkDetailsSnapshot(type, provider, wifiName, localIp, signal)
+}
+
+private fun formatNetworkSpeed(mbps: Double): String = when {
+    !mbps.isFinite() || mbps <= 0.0 -> "0 Kbps"
+    mbps < 0.01 -> String.format(Locale.US, "%.0f Kbps", mbps * 1_000.0)
+    else -> String.format(Locale.US, "%.2f Mbps", mbps)
 }
 
 @Composable
