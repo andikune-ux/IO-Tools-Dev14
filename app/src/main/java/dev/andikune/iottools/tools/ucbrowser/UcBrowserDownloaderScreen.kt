@@ -302,6 +302,9 @@ fun UcBrowserDownloaderScreen() {
                         mimeType = mime,
                         outputDirectory = "IO Tools/UC Drive"
                     )
+                    if (AppDownloadManager.downloadState.value.title != title) {
+                        throw IllegalStateException("Unduhan lain sedang berjalan; item antrean ini tidak dimulai.")
+                    }
                     val finalState = AppDownloadManager.downloadState.first {
                         it.title == title &&
                             (it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.ERROR)
