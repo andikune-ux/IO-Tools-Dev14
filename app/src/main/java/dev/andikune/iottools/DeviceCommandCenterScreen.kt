@@ -89,6 +89,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -701,8 +702,9 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                     speedTestResult?.let { result ->
                         Column(
                             Modifier.fillMaxWidth()
+                                .shadow(5.dp, RoundedCornerShape(12.dp))
                                 .background(Color(0xFF0D1D2D), RoundedCornerShape(12.dp))
-                                .border(1.dp, DashboardBorder, RoundedCornerShape(12.dp))
+                                .border(1.dp, Color(0xFFB85C87), RoundedCornerShape(12.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -710,11 +712,11 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Download", color = Color(0xFF9BAEC3), fontSize = 10.sp)
-                                    Text(formatNetworkSpeed(result.downloadMbps), color = DashboardGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    Text(formatNetworkSpeed(result.downloadMbps), color = Color(0xFFFF75B7), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text("Upload", color = Color(0xFF9BAEC3), fontSize = 10.sp)
-                                    Text(formatNetworkSpeed(result.uploadMbps), color = DashboardCyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    Text(formatNetworkSpeed(result.uploadMbps), color = Color(0xFFFF75B7), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Column(Modifier.weight(0.8f)) {
                                     Text("Ping", color = Color(0xFF9BAEC3), fontSize = 10.sp)
