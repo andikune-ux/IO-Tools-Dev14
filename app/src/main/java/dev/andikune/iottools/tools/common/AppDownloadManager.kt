@@ -362,7 +362,8 @@ object AppDownloadManager {
         mimeType: String = "video/mp4",
         customHeaders: Map<String, String> = emptyMap(),
         acceptedContentTypes: Set<String> = emptySet(),
-        onSuccess: (Uri) -> Unit = {}
+        onSuccess: (Uri) -> Unit = {},
+        outputDirectory: String? = null
     ) {
         cancelDownload()
         val downloadId = synchronized(downloadLock) {
@@ -508,7 +509,7 @@ object AppDownloadManager {
                         context = context,
                         fileName = safeName,
                         mimeType = expectedMime,
-                        subDirectory = outputDirectoryForTitle(title)
+                        subDirectory = outputDirectory ?: outputDirectoryForTitle(title)
                     ) ?: throw IllegalStateException(
                         "Tidak dapat membuat file tujuan. Periksa izin penyimpanan dan ruang kosong."
                     )
@@ -717,7 +718,7 @@ object AppDownloadManager {
             var pending: MediaStoreSaver.PendingOutput? = null
             try {
                 val total = sourceFile.length()
-                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectoryForTitle(title))
+                val output = MediaStoreSaver.beginDownload(context, safeName, mimeType, outputDirectory ?: outputDirectoryForTitle(title))
                     ?: throw IllegalStateException("Tidak dapat membuat file tujuan di Penyimpanan Internal/${outputDirectoryForTitle(title)}.")
                 pending = output
                 var copied = 0L
