@@ -159,7 +159,7 @@ fun UcBrowserDownloaderScreen() {
         if (isResolving || queueActive) return
         isResolving = true
         message = "Menghubungkan ke UC Drive dan membaca folder..."
-        queueSummary = null
+        UcBrowserQueue.summary.value = null
         selectedIds = emptySet()
         recursiveMode = false
         scope.launch {
@@ -377,7 +377,7 @@ fun UcBrowserDownloaderScreen() {
             UcBrowserQueue.failedIds.value = failedIds
             val stopped = UcBrowserQueue.cancelAfterCurrent.value
             val remaining = UcBrowserQueue.pendingItems.value.size
-            queueSummary = "$completed dari $total media berhasil diunduh." +
+            UcBrowserQueue.summary.value = "$completed dari $total media berhasil diunduh." +
                 (if (stopped) " Antrean dihentikan; $remaining media belum diproses." else "") +
                 (if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else "")
             message = UcBrowserQueue.summary.value
