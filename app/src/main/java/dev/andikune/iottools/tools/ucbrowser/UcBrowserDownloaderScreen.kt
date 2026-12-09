@@ -768,10 +768,70 @@ fun UcBrowserDownloaderScreen() {
                 }
             }
             if (queueActive) {
-                TextButton(
-                    onClick = { UcBrowserQueue.cancelAfterCurrent.value = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Hentikan antrean setelah unduhan aktif selesai") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = { UcBrowserQueue.paused.value = !queuePaused },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (queuePaused) "Lanjutkan" else "Jeda antrean") }
+                    TextButton(
+                        onClick = {
+                            UcBrowserQueue.cancelAfterCurrent.value = true
+                            UcBrowserQueue.paused.value = false
+                            UcBrowserQueue.pendingItems.value = emptyList()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Hentikan antrean") }
+                    TextButton(
+                        onClick = {
+                            UcBrowserQueue.pendingItems.value = UcBrowserQueue.pendingItems.value.drop(1)
+                        },
+                        enabled = pendingQueue.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Lewati berikutnya") }
+                }
+                if (currentQueueItem != null) {
+                    Text("Sedang diproses: " + currentQueueItem!!.fileName, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                pendingQueue.forEachIndexed { index, queuedItem ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(SlateElevated, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text((index + 1).toString() + ". " + queuedItem.fileName, color = TextPrimary, modifier = Modifier.weight(1f), maxLines = 1)
+                        TextButton(
+                            onClick = {
+                                val items = UcBrowserQueue.pendingItems.value.toMutableList()
+                                if (index > 0) {
+                                    val temp = items[index - 1]
+                                    items[index - 1] = items[index]
+                                    items[index] = temp
+                                    UcBrowserQueue.pendingItems.value = items
+                                }
+                            },
+                            enabled = index > 0
+                        ) { Text("↑") }
+                        TextButton(
+                            onClick = {
+                                val items = UcBrowserQueue.pendingItems.value.toMutableList()
+                                if (index < items.lastIndex) {
+                                    val temp = items[index + 1]
+                                    items[index + 1] = items[index]
+                                    items[index] = temp
+                                    UcBrowserQueue.pendingItems.value = items
+                                }
+                            },
+                            enabled = index < pendingQueue.lastIndex
+                        ) { Text("↓") }
+                        TextButton(
+                            onClick = {
+                                UcBrowserQueue.pendingItems.value = UcBrowserQueue.pendingItems.value.filterIndexed { itemIndex, _ -> itemIndex != index }
+                            }
+                        ) { Text("Hapus") }
+                    }
+                }
             } else if (failedIds.isNotEmpty()) {
                 TextButton(
                     onClick = { downloadSelected(failedIds.toSet()) },
