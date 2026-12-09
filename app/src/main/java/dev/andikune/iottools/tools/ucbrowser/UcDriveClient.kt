@@ -48,6 +48,10 @@ class UcDriveClient {
 
     private var shareToken: String? = null
     private var currentPwdId: String? = null
+    var lastListingTruncated: Boolean = false
+        private set
+    var lastScanTruncated: Boolean = false
+        private set
 
     suspend fun openShare(link: String, passcode: String = ""): UcDriveListing {
         val pwdId = parseShareId(link)
@@ -61,6 +65,7 @@ class UcDriveClient {
     suspend fun listFolder(pwdId: String, folderId: String): List<UcDriveEntry> {
         require(pwdId == currentPwdId) { "Sesi folder tidak cocok. Buka ulang link UC Drive." }
         val result = ArrayList<UcDriveEntry>()
+        lastListingTruncated = false
         val pageSize = 100
         for (page in 1..50) {
             val body = JSONObject()
@@ -91,6 +96,7 @@ class UcDriveClient {
                 result += UcDriveEntry(fid, name, size, directory, thumbnailUrl = thumbnail)
             }
             if (items.length() < pageSize) break
+            if (page == 50 && items.length() >= pageSize) lastListingTruncated = true
         }
         return result
     }
@@ -99,10 +105,20 @@ class UcDriveClient {
         require(pwdId == currentPwdId) { "Sesi folder tidak cocok. Buka ulang link UC Drive." }
         val videos = ArrayList<UcDriveEntry>()
         val visited = HashSet<String>()
+        lastScanTruncated = false
 
         suspend fun walk(folderId: String, path: String, depth: Int) {
-            if (depth > 20 || !visited.add(folderId) || visited.size > 500) return
+            if (depth > 20) {
+                lastScanTruncated = true
+                return
+            }
+            if (!visited.add(folderId)) return
+            if (visited.size > 500) {
+                lastScanTruncated = true
+                return
+            }
             val children = listFolder(pwdId, folderId)
+            if (lastListingTruncated) lastScanTruncated = true
             for (child in children) {
                 val childPath = if (path.isBlank()) child.fileName else path + "/" + child.fileName
                 if (child.isDirectory) {
