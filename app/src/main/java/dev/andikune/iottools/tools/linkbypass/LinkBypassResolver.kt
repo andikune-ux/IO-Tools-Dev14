@@ -235,6 +235,41 @@ internal fun extractAdflyTarget(html: String): String? {
     return decodeAdflyYsmm(token)
 }
 
+
+internal data class LinkvertiseIdentifier(val userId: String, val slug: String)
+
+internal fun parseLinkvertiseIdentifier(rawUrl: String): LinkvertiseIdentifier? {
+    val normalized = normalizeHttpUrl(rawUrl) ?: return null
+    val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return null
+    if (host != "linkvertise.com" && !host.endsWith(".linkvertise.com")) return null
+    val parts = uri.path.split("/").filter(String::isNotBlank)
+    val segments = if (parts.firstOrNull() == "access") parts.drop(1) else parts
+    if (segments.size < 2) return null
+    val userId = segments[0]
+    val slug = segments[1]
+    if (userId.length !in 1..128 || slug.length !in 1..256) return null
+    if (listOf(userId, slug).any { it == "." || it == ".." || it.any { c -> c.isISOControl() } }) return null
+    return LinkvertiseIdentifier(userId, slug)
+}
+
+/**
+ * Parses only a complete destination URL. target_host is often just a hostname,
+ * which is insufficient to reconstruct the publisher's original path/query safely.
+ */
+internal fun parseLinkvertiseGraphQlDestination(json: String): String? {
+    if (json.length > MAX_RESPONSE_BYTES) return null
+    val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return null
+    if (root.has("errors")) return null
+    val link = root.optJSONObject("data")?.optJSONObject("linkByIdentifier") ?: return null
+    val candidates = listOf(link.optString("url"), link.optString("target_host"))
+    return candidates.firstNotNullOfOrNull { value ->
+        val candidate = value.trim().takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
+            ?: return@firstNotNullOfOrNull null
+        normalizeHttpUrl(candidate)
+    }
+}
+
 class LinkBypassResolver {
     suspend fun resolve(input: String): LinkResolution {
         val original = normalizeHttpUrl(input)
@@ -252,10 +287,65 @@ class LinkBypassResolver {
             .retryOnConnectionFailure(false).connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
         val visited = linkedSetOf<String>()
+        var linkvertiseChecked = false
         var current = original
         var hops = 0
         while (true) {
             if (!visited.add(current)) throw LinkResolutionException("Loop redirect terdeteksi. Proses dihentikan.")
+            if (!linkvertiseChecked && detectLinkProvider(original) == "Linkvertise") {
+                linkvertiseChecked = true
+                val identifier = parseLinkvertiseIdentifier(current)
+                    ?: throw LinkResolutionException("Format tautan Linkvertise tidak dikenali.")
+                val query = """query($input: PublicLinkIdentificationInput!) {
+                    linkByIdentifier(linkIdentificationInput: $input) {
+                        id url target_host title is_premium_only
+                    }
+                }"""
+                val payload = org.json.JSONObject()
+                    .put("query", query)
+                    .put("variables", org.json.JSONObject().put(
+                        "input",
+                        org.json.JSONObject().put(
+                            "userIdAndUrl",
+                            org.json.JSONObject()
+                                .put("user_id", identifier.userId)
+                                .put("url", identifier.slug)
+                        )
+                    ))
+                val requestBody = okhttp3.RequestBody.create(
+                    okhttp3.MediaType.parse("application/json; charset=utf-8"),
+                    payload.toString()
+                )
+                val graphRequest = Request.Builder()
+                    .url("https://publisher.linkvertise.com/graphql")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 IO-Tools/1.4")
+                    .header("Accept", "application/json")
+                    .header("Origin", "https://linkvertise.com")
+                    .header("Referer", "https://linkvertise.com/")
+                    .post(requestBody)
+                    .build()
+                val graphResponse = try {
+                    client.newCall(graphRequest).execute()
+                } catch (error: Exception) {
+                    throw LinkResolutionException("Gagal meminta data Linkvertise: ${error.message ?: error.javaClass.simpleName}")
+                }
+                val destination = graphResponse.use { response ->
+                    if (!response.isSuccessful) {
+                        throw LinkResolutionException("GraphQL Linkvertise menolak permintaan (HTTP ${response.code}).")
+                    }
+                    val body = response.body ?: throw LinkResolutionException("Respons Linkvertise kosong.")
+                    if (body.contentLength() > MAX_RESPONSE_BYTES) throw LinkResolutionException("Respons Linkvertise terlalu besar.")
+                    val buffer = okio.Buffer()
+                    val source = body.source()
+                    while (buffer.size < MAX_RESPONSE_BYTES && source.read(buffer, minOf(8192L, MAX_RESPONSE_BYTES - buffer.size)) != -1L) { }
+                    if (!source.exhausted()) throw LinkResolutionException("Respons Linkvertise melebihi batas ukuran.")
+                    parseLinkvertiseGraphQlDestination(buffer.readString(StandardCharsets.UTF_8))
+                } ?: throw LinkResolutionException("Linkvertise tidak mengembalikan URL tujuan lengkap. Bisa jadi link memerlukan alur akses resmi atau skema API sudah berubah.")
+                current = destination
+                hops++
+                if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas $MAX_REDIRECTS redirect.")
+                continue
+            }
             val parameterTarget = extractRedirectParameter(current)
             if (parameterTarget != null) {
                 current = parameterTarget
