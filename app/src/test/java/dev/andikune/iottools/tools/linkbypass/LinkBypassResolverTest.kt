@@ -170,7 +170,7 @@ class LinkBypassResolverTest {
 
     @Test
     fun extractsOnlySafeStaticTargetFromSflReadyPage() {
-        val html = """<script>window.location.href = "https:\\/\\/destination.example\\/file";</script>"""
+        val html = """<script>window.location.href = "https:\/\/destination.example\/file";</script>"""
         assertEquals(
             "https://destination.example/file",
             SflLinkBypassHandler.extractReadyTarget(html, "https://sfl.gl/ready/go?t=abc")
