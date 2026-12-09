@@ -845,6 +845,25 @@ fun UcBrowserDownloaderScreen() {
                             color = if (isOwnError) MaterialTheme.colorScheme.error else TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        if (isOwnCompleted && globalDownload.downloadedUri != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        AppDownloadManager.playDownloadedVideo(context, globalDownload.downloadedUri!!)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Buka file") }
+                                TextButton(
+                                    onClick = {
+                                        AppDownloadManager.shareDownloadedVideo(context, globalDownload.downloadedUri!!)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Bagikan") }
+                            }
+                        }
                     }
                 }
             }
