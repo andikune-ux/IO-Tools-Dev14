@@ -102,6 +102,28 @@ class LinkBypassResolverTest {
         assertNull(extractAdflyTarget("<html>no ysmm here</html>"))
     }
 
+
+    @Test
+    fun parsesLinkvertiseIdentifiersWithoutAcceptingLookalikeDomains() {
+        assertEquals(LinkvertiseIdentifier("12345", "abc-def"), parseLinkvertiseIdentifier("https://linkvertise.com/12345/abc-def"))
+        assertEquals(LinkvertiseIdentifier("12345", "abc-def"), parseLinkvertiseIdentifier("https://publisher.linkvertise.com/12345/abc-def"))
+        assertEquals(LinkvertiseIdentifier("12345", "abc-def"), parseLinkvertiseIdentifier("https://linkvertise.com/access/12345/abc-def"))
+        assertNull(parseLinkvertiseIdentifier("https://linkvertise.com/12345"))
+        assertNull(parseLinkvertiseIdentifier("https://linkvertise.com.evil.example/12345/abc"))
+        assertNull(parseLinkvertiseIdentifier("https://evil.example/12345/abc"))
+    }
+
+    @Test
+    fun acceptsOnlyCompleteHttpLinkvertiseDestinations() {
+        val complete = """{"data":{"linkByIdentifier":{"url":"https://destination.example/path?q=1","target_host":"destination.example"}}}"""
+        assertEquals("https://destination.example/path?q=1", parseLinkvertiseGraphQlDestination(complete))
+        val hostOnly = """{"data":{"linkByIdentifier":{"url":"abc","target_host":"destination.example"}}}"""
+        assertNull(parseLinkvertiseGraphQlDestination(hostOnly))
+        val unsafe = """{"data":{"linkByIdentifier":{"url":"javascript:alert(1)","target_host":"destination.example"}}}"""
+        assertNull(parseLinkvertiseGraphQlDestination(unsafe))
+        assertNull(parseLinkvertiseGraphQlDestination("""{"errors":[{"message":"denied"}]}"""))
+    }
+
     @Test
     fun enforcesRedirectAndResponseLimits() {
         assertEquals(10, MAX_REDIRECTS)
