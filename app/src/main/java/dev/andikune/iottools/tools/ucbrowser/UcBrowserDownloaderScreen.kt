@@ -686,16 +686,7 @@ fun UcBrowserDownloaderScreen() {
                                             tint = Color(0xFF9DCDBF)
                                         )
                                     }
-                                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
-                                        Text(item.fileName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                        val path = item.relativePath
-                                        Text(
-                                            text = (if (path.isNotBlank() && recursiveMode) path + " · " else "") +
-                                                UcDriveClient.formatBytes(item.size),
-                                            color = TextSecondary,
-                                            fontSize = 10.sp
-                                        )
-                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
                                     TextButton(onClick = { previewEntry(item) }, enabled = !previewLoading) {
                                         Text(if (previewLoading && previewName == item.fileName) "..." else "Preview")
                                     }
