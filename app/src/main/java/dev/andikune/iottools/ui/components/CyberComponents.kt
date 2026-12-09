@@ -325,6 +325,12 @@ private object ToolLinkHistoryStore {
         data.put(toolScope, toJson(current.filterNot { it.url == url }))
         writeAll(context, data)
     }
+
+    fun clear(context: Context, toolScope: String) = synchronized(lock) {
+        val data = readAll(context)
+        data.put(toolScope, org.json.JSONArray())
+        writeAll(context, data)
+    }
 }
 
 fun saveToolLinkHistory(context: Context, toolScope: String, url: String, title: String) {
@@ -338,6 +344,10 @@ private fun readToolLinkHistory(context: Context, toolScope: String): List<ToolL
 
 private fun deleteToolLinkHistoryEntry(context: Context, toolScope: String, url: String) {
     ToolLinkHistoryStore.delete(context.applicationContext, toolScope, url)
+}
+
+private fun deleteAllToolLinkHistory(context: Context, toolScope: String) {
+    ToolLinkHistoryStore.clear(context.applicationContext, toolScope)
 }
 
 @Composable
@@ -356,6 +366,7 @@ fun CyberTextField(
 ) {
     val context = LocalContext.current
     var showHistory by remember { mutableStateOf(false) }
+    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
     var historyRevision by remember { mutableIntStateOf(0) }
     val historyEntries = remember(historyScope, historyRevision) {
         historyScope?.let { readToolLinkHistory(context, it) }.orEmpty()
@@ -438,7 +449,35 @@ fun CyberTextField(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showHistory = false }) { Text("Tutup") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = { showClearHistoryConfirmation = true },
+                        enabled = historyEntries.isNotEmpty()
+                    ) { Text("Hapus semua") }
+                    TextButton(onClick = { showHistory = false }) { Text("Tutup") }
+                }
+            },
+            containerColor = SlateElevated
+        )
+    }
+
+    if (showClearHistoryConfirmation && historyScope != null) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirmation = false },
+            title = { Text("Hapus semua riwayat?") },
+            text = { Text("Semua riwayat $historyTitle akan dihapus. Tindakan ini tidak dapat dibatalkan.") },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Batal") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteAllToolLinkHistory(context, historyScope)
+                    historyRevision++
+                    showClearHistoryConfirmation = false
+                }) { Text("Hapus") }
             },
             containerColor = SlateElevated
         )
