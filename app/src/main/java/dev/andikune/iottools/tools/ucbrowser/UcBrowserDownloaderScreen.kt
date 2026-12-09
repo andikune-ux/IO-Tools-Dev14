@@ -247,8 +247,7 @@ fun UcBrowserDownloaderScreen() {
                 recursiveMode = false
                 message = "Folder dibuka."
             } catch (failure: Exception) {
-                message = failure.message ?: "Folder tidak dapat dibuka."
-            } finally {
+                message = failure.message ?: "Folder tidak dapat dibuka."            } finally {
                 isResolving = false
             }
         }
@@ -497,8 +496,7 @@ fun UcBrowserDownloaderScreen() {
                         Text(
                             text = "LINK BERBAGI UC DRIVE",
                             modifier = Modifier.padding(start = 8.dp),
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold
+                            color = TextPrimary,                            fontWeight = FontWeight.Bold
                         )
                     }
                     CyberTextField(
@@ -747,8 +745,7 @@ fun UcBrowserDownloaderScreen() {
                         containerColor = if (errorLike) MaterialTheme.colorScheme.errorContainer else SlateElevated
                     ),
                     shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
+                ) {                    Text(
                         statusMessage,
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         color = if (errorLike) MaterialTheme.colorScheme.onErrorContainer else TextSecondary,
@@ -914,7 +911,13 @@ fun UcBrowserDownloaderScreen() {
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(globalDownload.fileName, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = globalDownload.fileName,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2
+                    )
                     if (globalDownload.indeterminate) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     } else if (isOwnActiveDownload) {
