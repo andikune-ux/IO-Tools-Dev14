@@ -224,6 +224,28 @@ fun UcBrowserDownloaderScreen() {
         }
     }
 
+    fun navigateToBreadcrumb(targetIndex: Int) {
+        val activeClient = client ?: return
+        val activePwdId = pwdId ?: return
+        if (isResolving || queueActive) return
+        val targetId = if (targetIndex < 0) "0" else folderStack.getOrNull(targetIndex)?.first ?: return
+        val nextStack = if (targetIndex < 0) emptyList() else folderStack.take(targetIndex + 1)
+        isResolving = true
+        scope.launch {
+            try {
+                entries = activeClient.listFolder(activePwdId, targetId)
+                folderStack = nextStack
+                selectedIds = emptySet()
+                recursiveMode = false
+                message = "Folder dibuka."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Folder tidak dapat dibuka."
+            } finally {
+                isResolving = false
+            }
+        }
+    }
+
     fun scanSubfolders() {
         val activeClient = client ?: return
         val activePwdId = pwdId ?: return
@@ -511,8 +533,23 @@ fun UcBrowserDownloaderScreen() {
                                 fontSize = 11.sp
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { navigateToBreadcrumb(-1) }, enabled = !isResolving && !queueActive) {
+                                Text("Root")
+                            }
+                            folderStack.forEachIndexed { index, folder ->
+                                Text("›", color = TextSecondary)
+                                TextButton(
+                                    onClick = { navigateToBreadcrumb(index) },
+                                    enabled = !isResolving && !queueActive
+                                ) { Text(folder.second, maxLines = 1) }
+                            }
+                        }
                         Text(
-                            text = if (recursiveMode) "SEMUA VIDEO DI SUBFOLDER" else
+                            text = if (recursiveMode) "SEMUA MEDIA DI SUBFOLDER" else
                                 (folderStack.lastOrNull()?.second ?: "ISI FOLDER"),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold
@@ -558,7 +595,7 @@ fun UcBrowserDownloaderScreen() {
                                     selectedIds = if (videoIds.all { it in selectedIds }) emptySet() else videoIds
                                 },
                                 enabled = entries.any { !it.isDirectory && UcDriveClient.isMediaFile(it.fileName) }
-                            ) { Text("Pilih video") }
+                            ) { Text("Pilih media") }
                         }
                         if (isResolving) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
