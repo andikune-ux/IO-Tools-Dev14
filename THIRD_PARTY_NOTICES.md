@@ -50,7 +50,7 @@ SOFTWARE.
 
 ## Terminal emulator and PTY library
 
-IO Tools uses the `terminal-view` and `terminal-emulator` modules from Termux solely as an embedded terminal renderer/emulator and pseudoterminal (PTY) bridge. IO Tools does not bundle the Termux application, its package manager, or its Linux bootstrap.
+IO Tools vendors the Apache-2.0 `terminal-view` and `terminal-emulator` modules from Termux as an embedded terminal renderer/emulator and pseudoterminal (PTY) bridge. Their Java sources are under `app/src/main/java/com/termux/`; the native PTY bridge is built from `app/src/main/cpp/termux.c`. IO Tools does not bundle the Termux application, its package manager, or its Linux bootstrap.
 
 - Upstream: https://github.com/termux/termux-app
 - Pinned upstream commit: https://github.com/termux/termux-app/commit/8629e632fcb95da272221be327db653fb24befe9

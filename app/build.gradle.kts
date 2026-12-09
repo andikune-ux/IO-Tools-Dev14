@@ -7,6 +7,7 @@ plugins {
 android {
   namespace = "dev.andikune.iottools"
   compileSdk = 36
+  ndkVersion = "29.0.14206865"
 
   defaultConfig {
     applicationId = "dev.andikune.iottools"
@@ -68,6 +69,12 @@ android {
       useLegacyPackaging = false
     }
   }
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -108,7 +115,6 @@ dependencies {
   implementation(libs.okhttp)
   implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
   // Apache-2.0 terminal renderer/emulator and native PTY bridge, pinned to upstream.
-  implementation("com.termux.termux-app:terminal-view:8629e632fc")
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
