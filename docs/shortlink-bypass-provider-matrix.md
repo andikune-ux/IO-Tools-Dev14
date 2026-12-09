@@ -18,7 +18,7 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | ouo.io / ouo.press | Generic redirects + static HTML hints | Improve provider-specific HTML extraction only when fixtures prove it | No form submission or challenge circumvention |
 | exe.io | Generic redirects + static HTML hints | Keep generic until a verified native handler is found | No verified handler in audited source |
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
-| adf.ly | Generic redirects + static HTML hints | Local ysmm decoder only if valid fixtures and current samples pass | Historical handler exists upstream; current live support unverified |
+| adf.ly | Generic redirects + static HTML hints | Local ysmm decoder only if valid fixtures and current samples pass | Kotlin ysmm decoder added with deterministic fixture tests; live provider not yet verified |
 | sfl.gl (added) | Generic redirects + static HTML hints | Dedicated WebView flow; observe only the SFL page and its explicit navigation controls | Provider detection added; bypass flow not implemented |
 
 ## SFL implementation boundary
@@ -58,8 +58,9 @@ A provider is not marked supported until both deterministic unit tests and a liv
 
 - [x] Add SFL to provider recognition.
 - [x] Add tests for SFL recognition and reject lookalike hostnames.
+- [x] Port AdFly ysmm decoding into Kotlin with strict URL validation and deterministic fixture tests.
 - [ ] Implement dedicated Linkvertise handler.
-- [ ] Add fixture-backed Ouo and AdFly handler tests.
+- [ ] Add fixture-backed Ouo handler tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
 - [ ] Implement isolated SFL WebView fallback.
 - [ ] Run full Gradle unit tests and Android build.
@@ -67,4 +68,4 @@ A provider is not marked supported until both deterministic unit tests and a liv
 
 ## Upstream attribution and license handling
 
-The KaramelliS reference project declares MIT. Any future copied/adapted source must preserve its copyright and license notice. The SFL userscript reference declares GPL-3.0; do not copy its implementation into this project without a separate GPL compatibility decision. This matrix records behavior and integration requirements, not copied source code.
+The KaramelliS reference project declares MIT. The AdFly ysmm decoding algorithm was adapted into Kotlin; retain attribution to [KaramelliS/shortlink-bypass](https://github.com/KaramelliS/shortlink-bypass) and its MIT license when redistributing this adaptation. The SFL userscript reference declares GPL-3.0; do not copy its implementation into this project without a separate GPL compatibility decision. This matrix records behavior and integration requirements, not copied source code.
