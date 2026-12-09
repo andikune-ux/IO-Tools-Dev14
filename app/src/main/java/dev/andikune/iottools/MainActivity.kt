@@ -142,11 +142,12 @@ fun MainAppScreen(initialCrashLog: String? = null) {
     var selectedCategory by rememberSaveable { mutableStateOf<ToolCategory?>(null) }
     val navigationStateHolder = rememberSaveableStateHolder()
 
-    BackHandler(enabled = selectedCategory != null || currentTab != MainNavigationTab.DASHBOARD) {
-        if (selectedCategory != null) {
-            selectedCategory = null
-        } else {
-            currentTab = MainNavigationTab.DASHBOARD
+    var showDownloadManager by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showDownloadManager || selectedCategory != null || currentTab != MainNavigationTab.DASHBOARD) {
+        when {
+            showDownloadManager -> showDownloadManager = false
+            selectedCategory != null -> selectedCategory = null
+            else -> currentTab = MainNavigationTab.DASHBOARD
         }
     }
 
@@ -166,18 +167,22 @@ fun MainAppScreen(initialCrashLog: String? = null) {
             ModernAppTopBar(
                 currentTab = currentTab,
                 selectedCategory = selectedCategory,
-                onBackClicked = { selectedCategory = null },
+                showDownloadManager = showDownloadManager,
+                onBackClicked = { if (showDownloadManager) showDownloadManager = false else selectedCategory = null },
+                onDownloadManagerClicked = { showDownloadManager = true },
                 onDeveloperSettingsClicked = { showDeveloperSettings = true }
             )
         },
         bottomBar = {
-            ModernBottomNavigation(
-                currentTab = currentTab,
-                onTabSelected = { tab ->
-                    triggerHaptic(context)
-                    currentTab = tab
-                }
-            )
+            if (!showDownloadManager) {
+                ModernBottomNavigation(
+                    currentTab = currentTab,
+                    onTabSelected = { tab ->
+                        triggerHaptic(context)
+                        currentTab = tab
+                    }
+                )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -186,7 +191,9 @@ fun MainAppScreen(initialCrashLog: String? = null) {
                 .padding(innerPadding)
                 .background(SlateCanvas)
         ) {
-            navigationStateHolder.SaveableStateProvider(key = "navigation-tab-${currentTab.name}") {
+            if (showDownloadManager) {
+                GlobalDownloadManagerScreen()
+            } else navigationStateHolder.SaveableStateProvider(key = "navigation-tab-${currentTab.name}") {
                 when (currentTab) {
                     MainNavigationTab.DASHBOARD -> {
                         DeviceCommandCenterScreen(
@@ -329,7 +336,9 @@ fun MainAppScreen(initialCrashLog: String? = null) {
 fun ModernAppTopBar(
     currentTab: MainNavigationTab,
     selectedCategory: ToolCategory?,
+    showDownloadManager: Boolean,
     onBackClicked: () -> Unit,
+    onDownloadManagerClicked: () -> Unit,
     onDeveloperSettingsClicked: () -> Unit
 ) {
     Surface(
@@ -386,6 +395,11 @@ fun ModernAppTopBar(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!showDownloadManager && selectedCategory == null) {
+                    IconButton(onClick = onDownloadManagerClicked, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = "Download Manager", tint = TextSecondary)
+                    }
+                }
                 IconButton(
                     onClick = onDeveloperSettingsClicked,
                     modifier = Modifier.size(40.dp)
