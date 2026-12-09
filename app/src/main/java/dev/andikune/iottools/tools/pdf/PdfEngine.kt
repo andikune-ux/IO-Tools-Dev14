@@ -313,7 +313,7 @@ object PdfEngine {
             FileOutputStream(temp).use(writer)
             val safeName = MediaStoreSaver.sanitizeFileName(fileName, "dokumen.pdf")
             return temp.inputStream().use { input ->
-                MediaStoreSaver.saveStream(context, safeName, "application/pdf", input)
+                MediaStoreSaver.saveStream(context, safeName, "application/pdf", input, "IO Tools/PDF Tools")
             } ?: throw IllegalStateException("Gagal menyimpan PDF ke folder Download.")
         } finally {
             temp.delete()
