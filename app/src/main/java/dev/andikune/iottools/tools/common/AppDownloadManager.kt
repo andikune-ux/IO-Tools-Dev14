@@ -365,6 +365,14 @@ object AppDownloadManager {
         onSuccess: (Uri) -> Unit = {},
         outputDirectory: String? = null
     ) {
+        if (_downloadState.value.isDownloading) {
+            Toast.makeText(
+                context,
+                "Unduhan lain masih berjalan. Tunggu hingga selesai sebelum memulai unduhan baru.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         cancelDownload()
         val downloadId = synchronized(downloadLock) {
             downloadSequence.incrementAndGet().also { activeDownloadId = it }
