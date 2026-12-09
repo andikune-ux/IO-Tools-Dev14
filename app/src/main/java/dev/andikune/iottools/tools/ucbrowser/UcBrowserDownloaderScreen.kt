@@ -337,6 +337,9 @@ fun UcBrowserDownloaderScreen() {
                     val mime = UcDriveClient.mimeTypeForFileName(name)
                     val validation = AppDownloadManager.validateDirectFile(info.url, mime)
                     validation.getOrElse { throw it }
+                    if (UcBrowserQueue.paused.value) {
+                        UcBrowserQueue.paused.first { !it || UcBrowserQueue.cancelAfterCurrent.value }
+                    }
                     if (UcBrowserQueue.cancelAfterCurrent.value) {
                         UcBrowserQueue.pendingItems.value = listOf(item) + UcBrowserQueue.pendingItems.value
                         break
