@@ -30,14 +30,15 @@ internal fun normalizeHttpUrl(raw: String): String? {
     val host = if (rawHost.contains(':')) rawHost.lowercase(Locale.ROOT) else
         runCatching { IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT) }.getOrNull() ?: return null
     if (host.isBlank() || host.length > 253 || (uri.port != -1 && uri.port !in setOf(80, 443))) return null
+    // IP literals bypass OkHttp's DNS callback, so validate them before constructing a request.
     if (host.contains(':') || host.matches(Regex("[0-9.]+"))) {
         val literal = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return null
         if (!isPublicDestinationAddress(literal)) return null
     }
     val authorityHost = if (host.contains(':')) "[$host]" else host
-    val port = if (uri.port == -1 || (scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443)) "" else ":\u0024{uri.port}"
+    val port = if (uri.port == -1 || (scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443)) "" else ":${uri.port}"
     val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
-    return URI("\u0024scheme://\u0024authorityHost\u0024port\u0024path" + (uri.rawQuery?.let { "?\u0024it" } ?: "")).toASCIIString()
+    return URI("$scheme://$authorityHost$port$path" + (uri.rawQuery?.let { "?$it" } ?: "")).toASCIIString()
 }
 
 internal fun isPublicDestinationAddress(address: InetAddress): Boolean {
@@ -102,15 +103,17 @@ private fun metaAttribute(tag: String, name: String): String? {
 
 internal fun extractMetaRefresh(html: String, baseUrl: String): String? {
     if (html.length > MAX_RESPONSE_BYTES) return null
-    val tag = Regex("""(?is)<meta\\b[^>]*>""").findAll(html).firstOrNull { candidate ->
+    val tag = Regex("""(?is)<meta\b[^>]*>""").findAll(html).firstOrNull { candidate ->
         metaAttribute(candidate.value, "http-equiv").equals("refresh", ignoreCase = true)
     }?.value ?: return null
     val content = metaAttribute(tag, "content")?.takeIf { it.length in 1..4096 } ?: return null
-    val match = Regex("""(?is)(?:^|;)\\s*url\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|(.+?))\\s*$""").find(content)
+    val match = Regex("""(?is)(?:^|;)\s*url\s*=\s*(?:"([^"]*)"|'([^']*)'|(.+?))\s*$""").find(content)
         ?: return null
     val target = (1..3).firstNotNullOfOrNull { index -> match.groups[index]?.value?.trim()?.takeIf(String::isNotEmpty) }
         ?: return null
     val resolved = runCatching { URI(baseUrl).resolve(target) }.getOrNull() ?: return null
+    // java.net.URI.normalize() preserves leading "/.." segments; browsers clamp
+    // relative traversal at the URL root. Normalize path segments explicitly.
     val segments = mutableListOf<String>()
     resolved.rawPath.orEmpty().split("/").forEach { segment ->
         when (segment) {
@@ -121,14 +124,16 @@ internal fun extractMetaRefresh(html: String, baseUrl: String): String? {
     }
     val normalizedPath = "/" + segments.joinToString("/")
     val trailingSlash = resolved.rawPath.orEmpty().endsWith("/") ||
-        resolved.rawPath.orEmpty().endsWith("/.") || resolved.rawPath.orEmpty().endsWith("/..")
-    val path = if (trailingSlash && normalizedPath != "/") "\u0024normalizedPath/" else normalizedPath
+        resolved.rawPath.orEmpty().endsWith("/.") ||
+        resolved.rawPath.orEmpty().endsWith("/..")
+    val path = if (trailingSlash && normalizedPath != "/") "$normalizedPath/" else normalizedPath
     val resolvedUrl = buildString {
         append(resolved.scheme).append("://").append(resolved.rawAuthority).append(path)
         resolved.rawQuery?.let { append("?").append(it) }
     }
     return normalizeHttpUrl(resolvedUrl)
 }
+
 
 internal fun detectLinkProvider(url: String): String {
     val host = runCatching { URI(url).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
@@ -144,15 +149,19 @@ internal fun detectLinkProvider(url: String): String {
         ?.second ?: if (host.isBlank()) "Unknown" else host
 }
 
+/**
+ * Reads only static, inline JavaScript navigation hints. It never evaluates scripts,
+ * runs page code, submits forms, or attempts to defeat access challenges.
+ */
 internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
     if (html.length > MAX_RESPONSE_BYTES) return null
-    val scripts = Regex("""(?is)<script\\b[^>]*>(.*?)</script\\s*>""")
+    val scripts = Regex("""(?is)<script\b[^>]*>(.*?)</script\s*>""")
         .findAll(html).map { it.groupValues[1] }.toList()
     val patterns = listOf(
-        Regex("""(?is)(?:window\\s*\\.\\s*)?location\\s*\\.\\s*href\\s*=\\s*(['"])(.*?)\\1"""),
-        Regex("""(?is)(?:window\\s*\\.\\s*)?location\\s*\\.\\s*(?:replace|assign)\\s*\\(\\s*(['"])(.*?)\\1\\s*\\)"""),
-        Regex("""(?is)(?:window\\s*\\.\\s*)?location\\s*=\\s*(['"])(.*?)\\1"""),
-        Regex("""(?is)window\\s*\\.\\s*open\\s*\\(\\s*(['"])(.*?)\\1""")
+        Regex("""(?is)(?:window\s*\.\s*)?location\s*\.\s*href\s*=\s*(['"])(.*?)\1"""),
+        Regex("""(?is)(?:window\s*\.\s*)?location\s*\.\s*(?:replace|assign)\s*\(\s*(['"])(.*?)\1\s*\)"""),
+        Regex("""(?is)(?:window\s*\.\s*)?location\s*=\s*(['"])(.*?)\1"""),
+        Regex("""(?is)window\s*\.\s*open\s*\(\s*(['"])(.*?)\1""")
     )
     for (script in scripts) {
         if (script.length > 128 * 1024) continue
@@ -168,7 +177,7 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
             val safe = normalizeHttpUrl(absolute)
             if (safe != null && safe != baseUrl) return safe
         }
-        val encoded = Regex("""(?is)atob\\s*\\(\\s*(['"])([A-Za-z0-9_+/\\-=]{8,4096})\\1\\s*\\)""")
+        val encoded = Regex("""(?is)atob\s*\(\s*(['"])([A-Za-z0-9_+/\-=]{8,4096})\1\s*\)""")
             .find(script)?.groupValues?.get(2)
         if (encoded != null) {
             val bytes = runCatching {
@@ -184,20 +193,24 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
     return null
 }
 
+
+
 /**
  * AdFly ysmm decoder adapted from KaramelliS/shortlink-bypass (MIT).
  * The decoded value is accepted only after strict HTTP(S) URL normalization.
  */
 internal fun decodeAdflyYsmm(token: String): String? {
-    if (token.length !in 32..8192 || token.any { !it.isLetterOrDigit() && it !in "+/=_-" }) return null
     val alphabet = "ABCEDFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    if (token.length !in 32..8192 || token.any { it != '=' && alphabet.indexOf(it) < 0 }) return null
+
     val first = buildString {
         token.forEachIndexed { index, char -> if (index % 2 == 0) append(char) }
     }
     val secondReversed = buildString {
-        token.forEachIndexed { index, char -> if (index % 2 == 1) insert(0, char) }
-    }
+        token.forEachIndexed { index, char -> if (index % 2 == 1) append(char) }
+    }.reversed()
     val combined = (first + secondReversed).toCharArray()
+
     for (index in 0 until combined.lastIndex) {
         val left = alphabet.indexOf(combined[index])
         val right = alphabet.indexOf(combined[index + 1])
@@ -206,6 +219,7 @@ internal fun decodeAdflyYsmm(token: String): String? {
             if (decodedIndex < alphabet.length) combined[index] = alphabet[decodedIndex]
         }
     }
+
     val decodedBytes = runCatching {
         Base64.decode(String(combined), Base64.DEFAULT)
     }.getOrNull() ?: return null
@@ -216,7 +230,7 @@ internal fun decodeAdflyYsmm(token: String): String? {
 
 internal fun extractAdflyTarget(html: String): String? {
     if (html.length > MAX_RESPONSE_BYTES) return null
-    val token = Regex("""(?is)\\bvar\\s+ysmm\\s*=\\s*(['"])([A-Za-z0-9_+/=-]{32,8192})\\1""")
+    val token = Regex("""(?is)\bvar\s+ysmm\s*=\s*(['"])([A-Za-z0-9_+/=-]{32,8192})\1""")
         .find(html)?.groupValues?.get(2) ?: return null
     return decodeAdflyYsmm(token)
 }
@@ -246,17 +260,17 @@ class LinkBypassResolver {
             if (parameterTarget != null) {
                 current = parameterTarget
                 hops++
-                if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas \u0024MAX_REDIRECTS redirect.")
+                if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas $MAX_REDIRECTS redirect.")
                 continue
             }
             val request = Request.Builder().url(current)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 IO-Tools/1.4")
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5")
-                .header("Range", "bytes=0-\u0024{MAX_RESPONSE_BYTES - 1}").get().build()
+                .header("Range", "bytes=0-${MAX_RESPONSE_BYTES - 1}").get().build()
             val response = try {
                 client.newCall(request).execute()
             } catch (error: Exception) {
-                throw LinkResolutionException("Gagal mengakses tautan: \u0024{error.message ?: error.javaClass.simpleName}")
+                throw LinkResolutionException("Gagal mengakses tautan: ${error.message ?: error.javaClass.simpleName}")
             }
             response.use { result ->
                 if (result.code in setOf(301, 302, 303, 307, 308)) {
@@ -265,11 +279,11 @@ class LinkBypassResolver {
                     current = normalizeHttpUrl(runCatching { URI(current).resolve(location).toString() }.getOrNull().orEmpty())
                         ?: throw LinkResolutionException("Redirect menuju URL atau skema yang tidak diizinkan.")
                     hops++
-                    if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas \u0024MAX_REDIRECTS redirect.")
+                    if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas $MAX_REDIRECTS redirect.")
                     continue
                 }
-                if (result.code == 404 || result.code == 410) throw LinkResolutionException("Tautan tidak ditemukan atau sudah kedaluwarsa (HTTP \u0024{result.code}).")
-                if (result.code !in 200..299) throw LinkResolutionException("Server menolak permintaan (HTTP \u0024{result.code}).")
+                if (result.code == 404 || result.code == 410) throw LinkResolutionException("Tautan tidak ditemukan atau sudah kedaluwarsa (HTTP ${result.code}).")
+                if (result.code !in 200..299) throw LinkResolutionException("Server menolak permintaan (HTTP ${result.code}).")
                 val type = result.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
                 if (type.contains("html") || type.contains("xhtml") || type.isBlank()) {
                     val body = result.body
@@ -278,7 +292,7 @@ class LinkBypassResolver {
                         val source = body.source()
                         val buffer = okio.Buffer()
                         while (buffer.size < MAX_RESPONSE_BYTES && source.read(buffer, minOf(8192L, MAX_RESPONSE_BYTES - buffer.size)) != -1L) { }
-                        if (!source.exhausted()) throw LinkResolutionException("Halaman melebihi batas \u0024MAX_RESPONSE_BYTES byte.")
+                        if (!source.exhausted()) throw LinkResolutionException("Halaman melebihi batas $MAX_RESPONSE_BYTES byte.")
                         val html = buffer.readString(StandardCharsets.UTF_8)
                         val adflyTarget = if (detectLinkProvider(original) == "AdFly") extractAdflyTarget(html) else null
                         val metaTarget = adflyTarget ?: extractMetaRefresh(html, current)
@@ -287,14 +301,14 @@ class LinkBypassResolver {
                         if (extractedTarget != null) {
                             current = extractedTarget
                             hops++
-                            if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas \u0024MAX_REDIRECTS redirect.")
+                            if (hops > MAX_REDIRECTS) throw LinkResolutionException("Melebihi batas $MAX_REDIRECTS redirect.")
                             continue
                         }
                     }
                 }
                 return LinkResolution(
                     original, current, hops,
-                    "Provider: \u0024{detectLinkProvider(original)} • Redirect diperiksa: \u0024hops",
+                    "Provider: ${detectLinkProvider(original)} • Redirect diperiksa: $hops",
                     detectLinkProvider(original)
                 )
             }
