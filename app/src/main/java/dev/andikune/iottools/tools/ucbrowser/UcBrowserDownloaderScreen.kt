@@ -85,6 +85,8 @@ private enum class UcDownloaderMode { UC_DRIVE, DIRECT }
 
 private object UcBrowserQueue {
     val active = MutableStateFlow(false)
+    val cancelAfterCurrent = MutableStateFlow(false)
+    val failedIds = MutableStateFlow<List<String>>(emptyList())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
 
@@ -106,6 +108,7 @@ fun UcBrowserDownloaderScreen() {
     var recursiveMode by remember { mutableStateOf(false) }
     var isResolving by remember { mutableStateOf(false) }
     val queueActive by UcBrowserQueue.active.collectAsState()
+    val failedIds by UcBrowserQueue.failedIds.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
     var queueSummary by remember { mutableStateOf<String?>(null) }
 
@@ -264,12 +267,19 @@ fun UcBrowserDownloaderScreen() {
         val chosen = entries.filter { !it.isDirectory && it.fid in selectedIds }
         if (chosen.isEmpty() || queueActive || globalDownload.isDownloading) return
         UcBrowserQueue.active.value = true
+        UcBrowserQueue.cancelAfterCurrent.value = false
+        UcBrowserQueue.failedIds.value = emptyList()
         queueSummary = null
         UcBrowserQueue.scope.launch {
             var completed = 0
             val failures = ArrayList<String>()
+            val failedIds = ArrayList<String>()
             chosen.forEachIndexed { index, item ->
+                if (UcBrowserQueue.cancelAfterCurrent.value) return@forEachIndexed
                 try {
+                    if (AppDownloadManager.downloadState.value.isDownloading) {
+                        throw IllegalStateException("Download lain sedang berjalan; item ini dilewati agar tidak bentrok.")
+                    }
                     message = "Menyiapkan " + (index + 1) + "/" + chosen.size + ": " + item.fileName
                     val info = activeClient.getDownloadInfo(activePwdId, item.fid, passcode)
                     val name = info.fileName.ifBlank { item.fileName }
@@ -292,13 +302,18 @@ fun UcBrowserDownloaderScreen() {
                         completed++
                     } else {
                         failures += name + ": " + (finalState.errorMessage ?: "unduhan gagal")
+                        failedIds += item.fid
                     }
                 } catch (failure: Exception) {
                     failures += item.fileName + ": " + (failure.message ?: "gagal")
+                    failedIds += item.fid
                 }
             }
-            queueSummary = completed.toString() + " dari " + chosen.size + " video berhasil diunduh." +
-                if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else ""
+            UcBrowserQueue.failedIds.value = failedIds
+            val stopped = UcBrowserQueue.cancelAfterCurrent.value
+            queueSummary = completed.toString() + " dari " + chosen.size + " media berhasil diunduh." +
+                (if (stopped) " Antrean dihentikan setelah item aktif selesai." else "") +
+                (if (failures.isNotEmpty()) " Gagal: " + failures.take(3).joinToString("; ") else "")
             message = queueSummary
             UcBrowserQueue.active.value = false
         }
@@ -621,6 +636,20 @@ fun UcBrowserDownloaderScreen() {
             }
             queueSummary?.let {
                 Text(it, color = Color(0xFF9DCDBF), style = MaterialTheme.typography.bodySmall)
+            }
+            if (queueActive) {
+                TextButton(
+                    onClick = { UcBrowserQueue.cancelAfterCurrent.value = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Hentikan antrean setelah unduhan aktif selesai") }
+            } else if (failedIds.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        selectedIds = failedIds.toSet()
+                        downloadSelected()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Coba ulang " + failedIds.size + " media gagal") }
             }
         } else {
             Card(
