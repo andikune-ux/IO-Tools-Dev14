@@ -58,8 +58,8 @@ public class TextSelectionHandleView extends View {
         mCursorController = cursorController;
         mInitialOrientation = initialOrientation;
 
-        mHandleLeftDrawable = getContext().getDrawable(android.R.drawable.text_select_handle_left);
-        mHandleRightDrawable = getContext().getDrawable(android.R.drawable.text_select_handle_right);
+        mHandleLeftDrawable = getContext().getDrawable(R.drawable.terminal_text_select_handle_left_material);
+        mHandleRightDrawable = getContext().getDrawable(R.drawable.terminal_text_select_handle_right_material);
 
         setOrientation(mInitialOrientation);
     }

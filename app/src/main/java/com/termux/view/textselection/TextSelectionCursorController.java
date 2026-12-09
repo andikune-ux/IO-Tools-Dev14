@@ -2,6 +2,7 @@ package com.termux.view.textselection;
 
 import android.content.ClipboardManager;
 import android.content.Context;
+import dev.andikune.iottools.R;
 import android.graphics.Rect;
 import android.os.Build;
 import android.text.TextUtils;
@@ -113,9 +114,9 @@ public class TextSelectionCursorController implements CursorController {
                 int show = MenuItem.SHOW_AS_ACTION_IF_ROOM | MenuItem.SHOW_AS_ACTION_WITH_TEXT;
 
                 ClipboardManager clipboard = (ClipboardManager) terminalView.getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, terminalView.getContext().getString(android.R.string.copy)).setShowAsAction(show);
-                menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, terminalView.getContext().getString(android.R.string.paste)).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
-                menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, "More");
+                menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, terminalView.getContext().getString(R.string.terminal_copy_text)).setShowAsAction(show);
+                menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, terminalView.getContext().getString(R.string.terminal_paste_text)).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
+                menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, R.string.terminal_text_selection_more);
                 return true;
             }
 

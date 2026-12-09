@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_paste_text">Paste</string>
+    <string name="terminal_copy_text">Copy</string>
+    <string name="terminal_text_selection_more">More…</string>
+</resources>
