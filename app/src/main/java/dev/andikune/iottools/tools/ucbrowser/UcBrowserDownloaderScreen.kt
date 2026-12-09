@@ -299,7 +299,8 @@ fun UcBrowserDownloaderScreen() {
                         directUrl = info.url,
                         suggestedFileName = name,
                         title = title,
-                        mimeType = mime
+                        mimeType = mime,
+                        outputDirectory = "IO Tools/UC Drive"
                     )
                     val finalState = AppDownloadManager.downloadState.first {
                         it.title == title &&
@@ -348,7 +349,8 @@ fun UcBrowserDownloaderScreen() {
                     directUrl = normalized,
                     suggestedFileName = resolvedName,
                     title = "UC Browser · " + resolvedName,
-                    mimeType = mime
+                    mimeType = mime,
+                    outputDirectory = "IO Tools/UC Browser"
                 )
                 directMessage = "Tautan siap diunduh."
             }.onFailure { failure ->
