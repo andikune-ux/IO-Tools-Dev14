@@ -253,7 +253,7 @@ fun TerminalScreen() {
                 fontFamily = FontFamily.Monospace
             )
             TextButton(
-                onClick = { session.write("clear\\r") },
+                onClick = { session.write("clear\r") },
                 enabled = shellReady.value
             ) {
                 Text("CLEAR", color = AccentCyan, fontSize = 11.sp)
@@ -265,21 +265,21 @@ fun TerminalScreen() {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TerminalKey("ESC") { session.write("\\u001b") }
-            TerminalKey("TAB") { session.write("\\t") }
+            TerminalKey("ESC") { session.write("\u001b") }
+            TerminalKey("TAB") { session.write("\t") }
             TerminalKey("CTRL", selected = controlHeld.value) { controlHeld.value = !controlHeld.value }
             TerminalKey("ALT", selected = altHeld.value) { altHeld.value = !altHeld.value }
             TerminalKey("SHIFT", selected = shiftHeld.value) { shiftHeld.value = !shiftHeld.value }
-            TerminalKey("↑") { session.write("\\u001b[A") }
-            TerminalKey("↓") { session.write("\\u001b[B") }
-            TerminalKey("←") { session.write("\\u001b[D") }
-            TerminalKey("→") { session.write("\\u001b[C") }
-            TerminalKey("HOME") { session.write("\\u001b[H") }
-            TerminalKey("END") { session.write("\\u001b[F") }
-            TerminalKey("PGUP") { session.write("\\u001b[5~") }
-            TerminalKey("PGDN") { session.write("\\u001b[6~") }
-            TerminalKey("CTRL+C") { session.write("\\u0003") }
-            TerminalKey("CTRL+D") { session.write("\\u0004") }
+            TerminalKey("↑") { session.write("\u001b[A") }
+            TerminalKey("↓") { session.write("\u001b[B") }
+            TerminalKey("←") { session.write("\u001b[D") }
+            TerminalKey("→") { session.write("\u001b[C") }
+            TerminalKey("HOME") { session.write("\u001b[H") }
+            TerminalKey("END") { session.write("\u001b[F") }
+            TerminalKey("PGUP") { session.write("\u001b[5~") }
+            TerminalKey("PGDN") { session.write("\u001b[6~") }
+            TerminalKey("CTRL+C") { session.write("\u0003") }
+            TerminalKey("CTRL+D") { session.write("\u0004") }
         }
 
         Text(
