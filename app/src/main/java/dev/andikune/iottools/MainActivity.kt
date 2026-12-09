@@ -59,6 +59,7 @@ import dev.andikune.iottools.tools.terabox.TeraBoxDownloaderScreen
 import dev.andikune.iottools.tools.tiktok.TikTokDownloaderScreen
 import dev.andikune.iottools.tools.ucbrowser.UcBrowserDownloaderScreen
 import dev.andikune.iottools.tools.youtube.YouTubeDownloaderScreen
+import dev.andikune.iottools.tools.common.GlobalDownloadManagerScreen
 import dev.andikune.iottools.tools.linkbypass.LinkBypassScreen
 import dev.andikune.iottools.tools.whatsapp.WhatsAppStatusDownloaderScreen
 import dev.andikune.iottools.ui.components.CyberTerminalHeader
