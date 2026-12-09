@@ -203,8 +203,10 @@ internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
         val directUrl = metaAttribute(tag, "url")
         val content = metaAttribute(tag, "content")
         val contentUrl = content?.let {
-            Regex("""(?is)(?:^|;)\s*url\s*=\s*['"]?([^'"\s;>]+)""")
-                .find(it)?.groupValues?.get(1)
+            val value = Regex("""(?is)(?:^|;)\\s*url\\s*=\\s*(.*?)\\s*$""")
+                .find(it)?.groupValues?.get(1)?.trim()
+                ?.trim('"', '\\'')
+            value?.takeIf { target -> target.isNotBlank() && target.length <= 4096 }
         }
         val rawTarget = directUrl ?: contentUrl ?: continue
         val absolute = runCatching { URI(baseUrl).resolve(rawTarget).toString() }.getOrNull() ?: continue
