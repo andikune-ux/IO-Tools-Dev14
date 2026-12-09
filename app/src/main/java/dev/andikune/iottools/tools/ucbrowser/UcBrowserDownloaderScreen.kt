@@ -397,7 +397,10 @@ fun UcBrowserDownloaderScreen() {
             title = "UC BROWSER DOWNLOADER",
             subtitle = "UC Drive publik tanpa login dan unduh tautan langsung",
             statusText = when {
+                isResolving && message?.contains("memindai", ignoreCase = true) == true -> "SCANNING"
                 isResolving -> "LOADING"
+                isCheckingDirect -> "CONNECTING"
+                queueActive && isOwnActiveDownload -> "DOWNLOADING"
                 queueActive -> "QUEUED"
                 isOwnActiveDownload && globalDownload.status == DownloadStatus.CONNECTING -> "CONNECTING"
                 isOwnActiveDownload -> "DOWNLOADING"
