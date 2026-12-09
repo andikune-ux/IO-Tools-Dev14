@@ -200,13 +200,13 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
  */
 internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
     if (html.length > MAX_RESPONSE_BYTES) return null
-    val metaTags = Regex("""(?is)<meta\\b[^>]*>""").findAll(html)
+    val metaTags = Regex("""(?is)<meta\b[^>]*>""").findAll(html)
     for (match in metaTags) {
         val tag = match.value
         val directUrl = metaAttribute(tag, "url")
         val content = metaAttribute(tag, "content")
         val contentUrl = content?.let {
-            Regex("""(?is)(?:^|;)\\s*url\\s*=\\s*['"]?([^'"\\s;>]+)""")
+            Regex("""(?is)(?:^|;)\s*url\s*=\s*['"]?([^'"\s;>]+)""")
                 .find(it)?.groupValues?.get(1)
         }
         val rawTarget = directUrl ?: contentUrl ?: continue
@@ -215,7 +215,6 @@ internal fun extractOuoStaticTarget(html: String, baseUrl: String): String? {
     }
     return extractJavascriptRedirect(html, baseUrl)
 }
-
 
 
 /**
