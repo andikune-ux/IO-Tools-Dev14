@@ -429,6 +429,9 @@ class LinkBypassResolver {
         val client = OkHttpClient.Builder().dns(dns).cookieJar(LinkvertiseCookieJar()).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
+        if (detectLinkProvider(original) == "SFL") {
+            return SflLinkBypassHandler.resolve(original, client)
+        }
         val visited = linkedSetOf<String>()
         var linkvertiseChecked = false
         var current = original
