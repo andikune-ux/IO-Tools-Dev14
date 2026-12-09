@@ -196,7 +196,7 @@ fun TerminalScreen() {
 
     DisposableEffect(session) {
         onDispose {
-            session.finishIfRunning()
+            if (session.pid > 0) session.finishIfRunning()
             viewRef.value = null
         }
     }
