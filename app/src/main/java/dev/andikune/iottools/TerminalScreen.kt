@@ -138,7 +138,7 @@ fun TerminalScreen() {
                 "TERM=xterm-256color",
                 "COLORTERM=truecolor",
                 "LANG=C.UTF-8",
-                "PS1=IO-Tools:${'
+                "PS1=IO-Tools:" + "$" + "PWD" + "$ ",
             ),
             3000,
             sessionClient
