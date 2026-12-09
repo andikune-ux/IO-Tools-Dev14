@@ -90,10 +90,14 @@ fun TerminalScreen() {
                 Toast.makeText(context, "Teks disalin", Toast.LENGTH_SHORT).show()
             }
 
-            override fun onPasteTextFromClipboard(session: TerminalSession) {
+            override fun onPasteTextFromClipboard(session: TerminalSession?) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                if (text.isNotEmpty()) session.write(text)
+                if (text.isNotEmpty()) session?.write(text)
+            }
+
+            override fun setTerminalShellPid(session: TerminalSession, pid: Int) {
+                shellStatus.value = "PTY · PID $pid"
             }
 
             override fun onBell(session: TerminalSession) = Unit
