@@ -108,7 +108,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
   // Apache-2.0 terminal renderer/emulator and native PTY bridge, pinned to upstream.
-  implementation("com.github.termux.termux-app:terminal-view:8629e632fcb95da272221be327db653fb24befe9")
+  implementation("com.termux.termux-app:terminal-view:8629e632fc")
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
