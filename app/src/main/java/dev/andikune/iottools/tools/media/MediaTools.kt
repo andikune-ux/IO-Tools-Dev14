@@ -184,7 +184,7 @@ fun MediaTools() {
                                 val result = extractAudioTrack(context, uri)
                                 operationResult = result.fold(
                                     onSuccess = { saved ->
-                                        "Audio tersimpan di Download/IO-Tools/${MediaStoreSaver.displayName(context, saved)}\nUkuran: ${formatBytes(MediaStoreSaver.fileSize(context, saved))}"
+                                        "Audio tersimpan di Penyimpanan Internal/IO Tools/Media Tools/${MediaStoreSaver.displayName(context, saved)}\nUkuran: ${formatBytes(MediaStoreSaver.fileSize(context, saved))}"
                                     },
                                     onFailure = { "Gagal: ${it.message}" }
                                 )
@@ -245,7 +245,7 @@ fun MediaTools() {
                                 val result = trimVideoFast(context, uri, start * 1000, end * 1000)
                                 operationResult = result.fold(
                                     onSuccess = { saved ->
-                                        "Video tersimpan di Download/IO-Tools/${MediaStoreSaver.displayName(context, saved)}\nUkuran: ${formatBytes(MediaStoreSaver.fileSize(context, saved))}"
+                                        "Video tersimpan di Penyimpanan Internal/IO Tools/Media Tools/${MediaStoreSaver.displayName(context, saved)}\nUkuran: ${formatBytes(MediaStoreSaver.fileSize(context, saved))}"
                                     },
                                     onFailure = { "Gagal: ${it.message}" }
                                 )
@@ -307,11 +307,12 @@ fun MediaTools() {
                                             bitmap,
                                             MediaStoreSaver.timestampName("frame_${validSecond}s", "jpg"),
                                             Bitmap.CompressFormat.JPEG,
-                                            92
+                                            92,
+                                            "IO Tools/Media Tools"
                                         )
                                     }
                                     operationResult = if (saved != null) {
-                                        "Frame ${bitmap.width}x${bitmap.height} tersimpan sebagai ${MediaStoreSaver.displayName(context, saved)} di Pictures/IO-Tools."
+                                        "Frame ${bitmap.width}x${bitmap.height} tersimpan sebagai ${MediaStoreSaver.displayName(context, saved)} di Penyimpanan Internal/IO Tools/Media Tools."
                                     } else {
                                         "Frame diambil tetapi gagal disimpan."
                                     }
@@ -484,7 +485,8 @@ suspend fun extractAudioTrack(context: Context, uri: Uri): Result<Uri> = withCon
                 context,
                 MediaStoreSaver.timestampName("audio", extension),
                 outputMime,
-                input
+                input,
+                "IO Tools/Media Tools"
             )
         } ?: throw IllegalStateException("Gagal menyimpan audio ke penyimpanan publik.")
         Result.success(saved)
@@ -584,7 +586,8 @@ suspend fun trimVideoFast(context: Context, uri: Uri, startMs: Long, endMs: Long
                 context,
                 MediaStoreSaver.timestampName("trim", "mp4"),
                 "video/mp4",
-                input
+                input,
+                "IO Tools/Media Tools"
             )
         } ?: throw IllegalStateException("Gagal menyimpan video ke penyimpanan publik.")
         Result.success(saved)
