@@ -665,7 +665,26 @@ fun UcBrowserDownloaderScreen() {
                             }
                         }
                         if (entries.none { it.isDirectory || (!it.isDirectory && UcDriveClient.isMediaFile(it.fileName)) }) {
-                            Text("Tidak ada foto atau video yang dapat ditampilkan di folder ini.", color = TextSecondary)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = SlateCanvas),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text("Folder ini belum berisi foto atau video yang didukung.", color = TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text("Buka subfolder atau gunakan Pindai subfolder untuk mencari media.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                         Button(
                             onClick = { downloadSelected() },
@@ -681,11 +700,38 @@ fun UcBrowserDownloaderScreen() {
                 }
             }
 
-            message?.let {
-                Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            message?.let { statusMessage ->
+                val errorLike = listOf("gagal", "tidak dapat", "ditolak", "kedaluwarsa", "error").any {
+                    statusMessage.contains(it, ignoreCase = true)
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (errorLike) MaterialTheme.colorScheme.errorContainer else SlateElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        statusMessage,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        color = if (errorLike) MaterialTheme.colorScheme.onErrorContainer else TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
-            queueSummary?.let {
-                Text(it, color = Color(0xFF9DCDBF), style = MaterialTheme.typography.bodySmall)
+            queueSummary?.let { summary ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = SlateElevated),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        summary,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        color = Color(0xFF9DCDBF),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             if (queueActive) {
                 TextButton(
