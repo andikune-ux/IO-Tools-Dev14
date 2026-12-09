@@ -219,8 +219,9 @@ internal object SflLinkBypassHandler {
             JSONObject().put("_a", true).put("captcha", JSONObject.NULL).put("passcode", JSONObject.NULL),
             idempotencyKey = true
         )
-        if (!verify.optString("message").equals("OK", true)) {
-            throw LinkResolutionException("Verifikasi SFL belum berhasil: ${verify.optString("message", "respons tidak dikenal")}.")
+        val verifyMessage = verify.optString("message", "respons tidak dikenal")
+        if (!verifyMessage.equals("OK", true)) {
+            throw LinkResolutionException("Verifikasi SFL belum berhasil: $verifyMessage.")
         }
 
         val go = postJson(
