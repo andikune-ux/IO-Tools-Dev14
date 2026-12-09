@@ -107,7 +107,30 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_ALIAS || 'androiddebugkey' }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD || 'android' }}
-        run: gradle assembleRelease -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.4.0-${{ github.run_number }} --stacktrace
+        shell: bash
+        run: |
+          # Retry only transient Maven/HTTP rate-limit failures; keep real code/build failures fatal.
+          for attempt in 1 2 3 4; do
+            LOG_FILE="$RUNNER_TEMP/iottools-release-build-${attempt}.log"
+            set +e
+            gradle assembleRelease -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.4.0-${{ github.run_number }} --no-configuration-cache --stacktrace 2>&1 | tee "$LOG_FILE"
+            BUILD_STATUS=${PIPESTATUS[0]}
+            set -e
+
+            if [[ "$BUILD_STATUS" -eq 0 ]]; then
+              exit 0
+            fi
+
+            if [[ "$attempt" -lt 4 ]] && grep -Eqi 'HTTP 429|status code 429|Too Many Requests|Could not GET' "$LOG_FILE"; then
+              delay=$((attempt * 30))
+              echo "::warning::Dependency download was rate-limited on attempt $attempt; retrying in ${delay}s."
+              sleep "$delay"
+              continue
+            fi
+
+            exit "$BUILD_STATUS"
+          done
+          exit 1
       - name: Prepare APK artifact
         shell: bash
         run: |
