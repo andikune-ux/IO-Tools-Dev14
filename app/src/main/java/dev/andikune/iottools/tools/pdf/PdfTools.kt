@@ -86,7 +86,7 @@ fun PdfTools() {
                 lastOutputs = outputs
                 val detail = status
                 val completion = if (outputs.size == 1) {
-                    "Selesai. File disimpan di Download/IO-Tools/${MediaStoreSaver.displayName(context, outputs.first()) ?: ""}"
+                    "Selesai. File disimpan di Penyimpanan Internal/IO Tools/PDF Tools/${MediaStoreSaver.displayName(context, outputs.first()) ?: ""}"
                 } else {
                     "Selesai. ${outputs.size} file PDF disimpan di Download/IO-Tools."
                 }
