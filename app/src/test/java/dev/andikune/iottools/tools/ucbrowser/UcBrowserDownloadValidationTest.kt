@@ -62,4 +62,14 @@ class UcBrowserDownloadValidationTest {
         assertEquals("video/quicktime", UcDriveClient.mimeTypeForFileName("video.mov"))
         assertEquals("video/x-matroska", UcDriveClient.mimeTypeForFileName("video.mkv"))
     }
+
+    @Test
+    fun detectsPhotoFilesForListingAndPreview() {
+        assertTrue(UcDriveClient.isImageFile("foto.JPG"))
+        assertTrue(UcDriveClient.isImageFile("folder/foto.webp"))
+        assertTrue(UcDriveClient.isMediaFile("foto.png"))
+        assertFalse(UcDriveClient.isMediaFile("dokumen.pdf"))
+        assertEquals("image/jpeg", UcDriveClient.mimeTypeForFileName("foto.jpeg"))
+        assertEquals("image/png", UcDriveClient.mimeTypeForFileName("foto.png"))
+    }
 }
