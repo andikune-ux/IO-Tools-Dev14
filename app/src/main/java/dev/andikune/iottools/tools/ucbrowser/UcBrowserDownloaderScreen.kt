@@ -163,7 +163,11 @@ fun UcBrowserDownloaderScreen() {
                 pwdId = listing.pwdId
                 folderStack = emptyList()
                 entries = listing.entries
-                message = "Folder berhasil dibaca. Pilih video atau foto yang ingin diunduh."
+                message = if (freshClient.lastListingTruncated) {
+                    "Daftar folder melewati batas 5.000 item; hasil mungkin belum lengkap. Pilih media yang terlihat atau pindah ke subfolder."
+                } else {
+                    "Folder berhasil dibaca. Pilih video atau foto yang ingin diunduh."
+                }
             } catch (failure: Exception) {
                 message = failure.message ?: "Gagal membaca tautan UC Drive."
                 client = null
@@ -187,7 +191,9 @@ fun UcBrowserDownloaderScreen() {
                 folderStack = folderStack + (folderId to folderName)
                 selectedIds = emptySet()
                 recursiveMode = false
-                message = "Folder dibuka."
+                message = if (activeClient.lastListingTruncated) {
+                    "Daftar folder melewati batas 5.000 item; hasil mungkin belum lengkap."
+                } else "Folder dibuka."
             } catch (failure: Exception) {
                 message = failure.message ?: "Folder tidak dapat dibaca."
             } finally {
@@ -231,7 +237,8 @@ fun UcBrowserDownloaderScreen() {
                 entries = videos
                 selectedIds = videos.map { it.fid }.toSet()
                 recursiveMode = true
-                message = videos.size.toString() + " foto/video ditemukan termasuk subfolder."
+                message = videos.size.toString() + " foto/video ditemukan termasuk subfolder." +
+                    if (activeClient.lastScanTruncated) " Batas pemindaian tercapai; hasil mungkin belum lengkap." else ""
             } catch (failure: Exception) {
                 message = failure.message ?: "Pemindaian subfolder gagal."
             } finally {
