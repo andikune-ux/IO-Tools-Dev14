@@ -208,7 +208,7 @@ fun QrBarcodeTools() {
                                         image,
                                         MediaStoreSaver.timestampName("QR_Barcode", "png"),
                                         Bitmap.CompressFormat.PNG,
-                                        "IO Tools/QR Barcode"
+                                        subDirectory = "IO Tools/QR Barcode"
                                     )
                                     Toast.makeText(
                                         context,
@@ -289,7 +289,7 @@ fun QrBarcodeTools() {
                                         image,
                                         MediaStoreSaver.timestampName("QR_Barcode", "png"),
                                         Bitmap.CompressFormat.PNG,
-                                        "IO Tools/QR Barcode"
+                                        subDirectory = "IO Tools/QR Barcode"
                                     )
                                     if (saved != null) shareUri(context, saved, "image/png")
                                 },
