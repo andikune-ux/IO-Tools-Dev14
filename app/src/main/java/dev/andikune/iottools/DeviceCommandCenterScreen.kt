@@ -20,6 +20,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +70,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Dialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -95,12 +98,17 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import dev.andikune.iottools.tools.common.DownloadService
@@ -109,6 +117,7 @@ import java.net.NetworkInterface
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 private val DashboardCard = Color(0xFF121D2D)
 private val DashboardBorder = Color(0xFF263B55)
@@ -157,6 +166,146 @@ private data class WeatherSnapshot(
     val isDay: Boolean
 )
 
+private data class NetworkSpeedTestResult(
+    val downloadMbps: Double,
+    val uploadMbps: Double,
+    val pingMs: Double,
+    val jitterMs: Double,
+    val dataUsedBytes: Long,
+    val measuredAt: Long
+)
+
+private const val NETWORK_SPEED_TEST_PREFS = "network_speed_test"
+
+private val speedTestClient = OkHttpClient.Builder()
+    .connectTimeout(12, TimeUnit.SECONDS)
+    .readTimeout(25, TimeUnit.SECONDS)
+    .callTimeout(60, TimeUnit.SECONDS)
+    .build()
+
+private fun loadNetworkSpeedTestResult(context: Context): NetworkSpeedTestResult? {
+    val prefs = context.getSharedPreferences(NETWORK_SPEED_TEST_PREFS, Context.MODE_PRIVATE)
+    if (!prefs.contains("download_mbps")) return null
+    return NetworkSpeedTestResult(
+        downloadMbps = prefs.getFloat("download_mbps", 0f).toDouble(),
+        uploadMbps = prefs.getFloat("upload_mbps", 0f).toDouble(),
+        pingMs = prefs.getFloat("ping_ms", 0f).toDouble(),
+        jitterMs = prefs.getFloat("jitter_ms", 0f).toDouble(),
+        dataUsedBytes = prefs.getLong("data_used_bytes", 0L),
+        measuredAt = prefs.getLong("measured_at", 0L)
+    )
+}
+
+private fun saveNetworkSpeedTestResult(context: Context, result: NetworkSpeedTestResult) {
+    context.getSharedPreferences(NETWORK_SPEED_TEST_PREFS, Context.MODE_PRIVATE).edit()
+        .putFloat("download_mbps", result.downloadMbps.toFloat())
+        .putFloat("upload_mbps", result.uploadMbps.toFloat())
+        .putFloat("ping_ms", result.pingMs.toFloat())
+        .putFloat("jitter_ms", result.jitterMs.toFloat())
+        .putLong("data_used_bytes", result.dataUsedBytes)
+        .putLong("measured_at", result.measuredAt)
+        .apply()
+}
+
+private suspend fun executeSpeedTestRequest(request: Request): Pair<Long, Long> =
+    suspendCancellableCoroutine { continuation ->
+        val call = speedTestClient.newCall(request)
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                try {
+                    response.use {
+                        if (!it.isSuccessful) error("Server pengujian merespons HTTP ${it.code}.")
+                        var receivedBytes = 0L
+                        it.body?.byteStream()?.use { input ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                receivedBytes += count
+                            }
+                        }
+                        val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+                        if (continuation.isActive) continuation.resumeWith(Result.success(receivedBytes to elapsedMs))
+                    }
+                } catch (e: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+            }
+        })
+    }
+
+private suspend fun runNetworkSpeedTest(
+    onStage: (String) -> Unit,
+    onProgress: (Float) -> Unit
+): NetworkSpeedTestResult {
+    val startedAt = android.os.SystemClock.elapsedRealtime()
+    var dataUsed = 0L
+    val pingSamples = mutableListOf<Double>()
+
+    repeat(4) { index ->
+        onStage("Mengukur ping • ${index + 1}/4")
+        val request = Request.Builder()
+            .url("https://speed.cloudflare.com/__down?bytes=1&probe=${System.nanoTime()}")
+            .header("Cache-Control", "no-cache")
+            .build()
+        val (received, elapsedMs) = executeSpeedTestRequest(request)
+        dataUsed += received + 1L
+        if (index > 0) pingSamples += elapsedMs.toDouble()
+        onProgress(0.06f + (index + 1) * 0.035f)
+    }
+
+    val downloadSpeeds = mutableListOf<Double>()
+    val downloadSizes = listOf(1_000_000L, 8_000_000L)
+    downloadSizes.forEachIndexed { index, bytes ->
+        onStage(if (index == 0) "Mengukur download • tahap awal" else "Mengukur download • pengukuran utama")
+        val request = Request.Builder()
+            .url("https://speed.cloudflare.com/__down?bytes=$bytes&probe=${System.nanoTime()}")
+            .header("Cache-Control", "no-cache")
+            .build()
+        val (received, elapsedMs) = executeSpeedTestRequest(request)
+        if (received <= 0L) error("Data download kosong dari server pengujian.")
+        dataUsed += received
+        downloadSpeeds += received * 8.0 / (elapsedMs * 1_000.0)
+        onProgress(0.20f + (index + 1) * 0.17f)
+    }
+
+    val uploadSpeeds = mutableListOf<Double>()
+    val uploadSizes = listOf(1_000_000, 4_000_000)
+    uploadSizes.forEachIndexed { index, bytes ->
+        onStage(if (index == 0) "Mengukur upload • tahap awal" else "Mengukur upload • pengukuran utama")
+        val payload = ByteArray(bytes)
+        val body = payload.toRequestBody("application/octet-stream".toMediaType())
+        val request = Request.Builder()
+            .url("https://speed.cloudflare.com/__up?bytes=$bytes")
+            .post(body)
+            .header("Cache-Control", "no-cache")
+            .build()
+        val (_, elapsedMs) = executeSpeedTestRequest(request)
+        dataUsed += bytes.toLong()
+        uploadSpeeds += bytes * 8.0 / (elapsedMs * 1_000.0)
+        onProgress(0.54f + (index + 1) * 0.22f)
+    }
+
+    val jitter = pingSamples.zipWithNext { first, second -> kotlin.math.abs(second - first) }
+        .average().takeIf { it.isFinite() } ?: 0.0
+    onStage("Menyelesaikan hasil pengujian")
+    onProgress(1f)
+    return NetworkSpeedTestResult(
+        downloadMbps = downloadSpeeds.maxOrNull() ?: error("Pengukuran download tidak menghasilkan data."),
+        uploadMbps = uploadSpeeds.maxOrNull() ?: error("Pengukuran upload tidak menghasilkan data."),
+        pingMs = pingSamples.minOrNull() ?: 0.0,
+        jitterMs = jitter,
+        dataUsedBytes = dataUsed,
+        measuredAt = System.currentTimeMillis()
+    )
+}
+
 private val weatherClient = OkHttpClient.Builder()
     .connectTimeout(8, TimeUnit.SECONDS)
     .readTimeout(8, TimeUnit.SECONDS)
@@ -179,6 +328,13 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     var networkRxBytes by remember { mutableStateOf(TrafficStats.getTotalRxBytes()) }
     var networkTxBytes by remember { mutableStateOf(TrafficStats.getTotalTxBytes()) }
     var networkDetails by remember { mutableStateOf(readNetworkDetails(context)) }
+    var speedTestResult by remember { mutableStateOf(loadNetworkSpeedTestResult(context)) }
+    var showSpeedTestDialog by remember { mutableStateOf(false) }
+    var speedTestRunning by remember { mutableStateOf(false) }
+    var speedTestStage by remember { mutableStateOf("Menyiapkan pengujian") }
+    var speedTestProgress by remember { mutableStateOf(0f) }
+    var speedTestError by remember { mutableStateOf<String?>(null) }
+    var speedTestJob by remember { mutableStateOf<Job?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
@@ -192,6 +348,32 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     val updateDownloadState by UpdateApkDownloadController.state.collectAsState()
     var savedApks by remember { mutableStateOf<List<SavedUpdateApk>>(emptyList()) }
     val updatePrefs = remember { context.getSharedPreferences("idtools_update_prefs", Context.MODE_PRIVATE) }
+
+    fun startNetworkSpeedTest() {
+        if (speedTestRunning) return
+        speedTestError = null
+        speedTestProgress = 0f
+        speedTestStage = "Menyiapkan pengujian"
+        showSpeedTestDialog = true
+        speedTestRunning = true
+        speedTestJob = scope.launch {
+            try {
+                val result = runNetworkSpeedTest(
+                    onStage = { speedTestStage = it },
+                    onProgress = { speedTestProgress = it.coerceIn(0f, 1f) }
+                )
+                speedTestResult = result
+                saveNetworkSpeedTestResult(context, result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                speedTestError = e.message ?: "Pengujian kecepatan gagal. Periksa koneksi internet."
+            } finally {
+                speedTestRunning = false
+                speedTestJob = null
+            }
+        }
+    }
 
     suspend fun checkForUpdates(showResult: Boolean = true) {
         isCheckingUpdate = true
@@ -313,6 +495,119 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
         }
     }
 
+    if (showSpeedTestDialog) {
+        Dialog(
+            onDismissRequest = {
+                if (speedTestRunning) speedTestJob?.cancel()
+                showSpeedTestDialog = false
+            }
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
+                    .border(1.dp, Color(0xFF31516B), RoundedCornerShape(24.dp))
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(15.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("TOP SPEED TEST", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Text("Pengukuran melalui server Cloudflare", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                        }
+                        IconButton(onClick = {
+                            if (speedTestRunning) speedTestJob?.cancel()
+                            showSpeedTestDialog = false
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color(0xFF9BAEC3))
+                        }
+                    }
+
+                    if (speedTestRunning) {
+                        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                progress = speedTestProgress,
+                                modifier = Modifier.fillMaxSize(),
+                                color = DashboardCyan,
+                                trackColor = Color(0xFF29435A),
+                                strokeWidth = 7.dp
+                            )
+                            Icon(Icons.Default.Speed, contentDescription = null, tint = DashboardGreen, modifier = Modifier.size(42.dp))
+                        }
+                        AnimatedContent(targetState = speedTestStage, label = "speedTestStage") { stage ->
+                            Text(stage, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        LinearProgressIndicator(
+                            progress = speedTestProgress,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = DashboardCyan,
+                            trackColor = Color(0xFF29435A)
+                        )
+                        Text("Pengujian memakai kuota internet. Perkiraan transfer sekitar 14 MB.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                        TextButton(onClick = {
+                            speedTestJob?.cancel()
+                            showSpeedTestDialog = false
+                        }) { Text("Batalkan pengujian", color = Color(0xFFFFB4A9)) }
+                    } else if (speedTestError != null) {
+                        Icon(Icons.Default.NetworkCheck, contentDescription = null, tint = Color(0xFFFFB4A9), modifier = Modifier.size(38.dp))
+                        Text("Pengujian tidak berhasil", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(speedTestError.orEmpty(), color = Color(0xFFFFB4A9), fontSize = 12.sp)
+                        Text("Hasil terakhir yang berhasil tetap tersimpan di Network Monitor.", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                        Button(onClick = { startNetworkSpeedTest() }, modifier = Modifier.fillMaxWidth()) { Text("Coba lagi") }
+                        TextButton(onClick = { showSpeedTestDialog = false }) { Text("Tutup", color = Color(0xFF9BAEC3)) }
+                    } else {
+                        val result = speedTestResult
+                        if (result != null) {
+                            Text("PENGUJIAN SELESAI", color = DashboardGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(
+                                    Modifier.weight(1f).background(Color(0xFF0D1D2D), RoundedCornerShape(14.dp)).padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(Icons.Default.ArrowDownward, null, tint = DashboardGreen)
+                                    Text("DOWNLOAD MAX", color = Color(0xFF9BAEC3), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(String.format(Locale.US, "%.2f", result.downloadMbps), color = DashboardGreen, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                    Text("Mbps", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                                }
+                                Column(
+                                    Modifier.weight(1f).background(Color(0xFF0D1D2D), RoundedCornerShape(14.dp)).padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(Icons.Default.ArrowUpward, null, tint = DashboardCyan)
+                                    Text("UPLOAD MAX", color = Color(0xFF9BAEC3), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(String.format(Locale.US, "%.2f", result.uploadMbps), color = DashboardCyan, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                    Text("Mbps", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Ping  ${String.format(Locale.US, "%.0f ms", result.pingMs)}", color = Color.White, fontSize = 11.sp)
+                                Text("Jitter  ${String.format(Locale.US, "%.0f ms", result.jitterMs)}", color = Color.White, fontSize = 11.sp)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Data terpakai", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                                Text(dashboardFormatBytes(result.dataUsedBytes), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text("Skor adalah kecepatan tertinggi yang terukur pada sesi ini, bukan batas maksimum absolut jaringan.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                            Button(onClick = { startNetworkSpeedTest() }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Uji kembali")
+                            }
+                            TextButton(onClick = { showSpeedTestDialog = false }) { Text("Tutup", color = Color(0xFF9BAEC3)) }
+                        } else {
+                            Text("Belum ada hasil pengujian.", color = Color(0xFF9BAEC3), fontSize = 12.sp)
+                            Button(onClick = { startNetworkSpeedTest() }, modifier = Modifier.fillMaxWidth()) { Text("Mulai pengujian") }
+                            TextButton(onClick = { showSpeedTestDialog = false }) { Text("Tutup", color = Color(0xFF9BAEC3)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val dateText = remember(currentTime) {
         java.text.SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("id", "ID")).format(java.util.Date(currentTime))
     }
@@ -389,6 +684,43 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                                 Text("UPLOAD", color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Text(formatNetworkSpeed(uploadSpeedMbps), color = DashboardCyan, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = { startNetworkSpeedTest() },
+                        enabled = !speedTestRunning,
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(if (speedTestRunning) "PENGUJIAN BERJALAN" else "TOP SPEED TEST", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                    }
+                    speedTestResult?.let { result ->
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(Color(0xFF0D1D2D), RoundedCornerShape(12.dp))
+                                .border(1.dp, DashboardBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("HASIL TOP SPEED TERAKHIR", color = Color(0xFF9BAEC3), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Download", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                                    Text(formatNetworkSpeed(result.downloadMbps), color = DashboardGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("Upload", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                                    Text(formatNetworkSpeed(result.uploadMbps), color = DashboardCyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(0.8f)) {
+                                    Text("Ping", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                                    Text(String.format(Locale.US, "%.0f ms", result.pingMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
