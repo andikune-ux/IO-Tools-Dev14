@@ -86,7 +86,10 @@ private enum class UcDownloaderMode { UC_DRIVE, DIRECT }
 
 private object UcBrowserQueue {
     val active = MutableStateFlow(false)
+    val paused = MutableStateFlow(false)
     val cancelAfterCurrent = MutableStateFlow(false)
+    val pendingItems = MutableStateFlow<List<UcDriveEntry>>(emptyList())
+    val currentItem = MutableStateFlow<UcDriveEntry?>(null)
     val failedIds = MutableStateFlow<List<String>>(emptyList())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
@@ -109,6 +112,9 @@ fun UcBrowserDownloaderScreen() {
     var recursiveMode by remember { mutableStateOf(false) }
     var isResolving by remember { mutableStateOf(false) }
     val queueActive by UcBrowserQueue.active.collectAsState()
+    val queuePaused by UcBrowserQueue.paused.collectAsState()
+    val pendingQueue by UcBrowserQueue.pendingItems.collectAsState()
+    val currentQueueItem by UcBrowserQueue.currentItem.collectAsState()
     val failedIds by UcBrowserQueue.failedIds.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
     var queueSummary by remember { mutableStateOf<String?>(null) }
