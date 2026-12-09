@@ -14,7 +14,7 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | rebrand.ly | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | shorturl.at | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
 | v.gd | Generic HTTP redirects | Keep generic redirect handling | Live sample required |
-| linkvertise.com | Generic redirects + static HTML hints only | First-party GraphQL `linkByIdentifier` lookup through OkHttp; accept only a complete HTTP(S) destination URL | Kotlin handler added; fails closed if API returns only a hostname or changes schema; live sample required |
+| linkvertise.com | Generic redirects + static HTML hints only | Three-stage first-party GraphQL flow (`getDetailPageContent` → `completeDetailPageContent` → `getDetailPageTarget`) with in-memory cookies and strict final URL validation | Kotlin three-stage handler added; fails closed on missing tokens, GraphQL errors, or unsafe destination; live sample required |
 | ouo.io / ouo.press | Generic redirects + static HTML hints | Improve provider-specific HTML extraction only when fixtures prove it | No form submission or challenge circumvention |
 | exe.io | Generic redirects + static HTML hints | Keep generic until a verified native handler is found | No verified handler in audited source |
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
@@ -59,7 +59,7 @@ A provider is not marked supported until both deterministic unit tests and a liv
 - [x] Add SFL to provider recognition.
 - [x] Add tests for SFL recognition and reject lookalike hostnames.
 - [x] Port AdFly ysmm decoding into Kotlin with strict URL validation and deterministic fixture tests.
-- [x] Implement first-party Linkvertise GraphQL lookup with strict destination validation.
+- [x] Implement three-stage first-party Linkvertise GraphQL flow with cookie continuity and strict destination validation.
 - [ ] Add fixture-backed Ouo handler tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
 - [ ] Implement isolated SFL WebView fallback.
