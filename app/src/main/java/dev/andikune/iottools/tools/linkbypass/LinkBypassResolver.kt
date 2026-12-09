@@ -5,7 +5,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import okio.ByteString
+import okio.ByteString.Companion.decodeBase64
 import java.net.IDN
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -184,7 +184,7 @@ internal fun extractJavascriptRedirect(html: String, baseUrl: String): String? {
         if (encoded != null) {
             val bytes = runCatching {
                 val normalized = encoded.replace('-', '+').replace('_', '/')
-                ByteString.decodeBase64(normalized.padEnd((normalized.length + 3) / 4 * 4, '='))?.toByteArray()
+                normalized.padEnd((normalized.length + 3) / 4 * 4, '=').decodeBase64()?.toByteArray()
             }.getOrNull()
             val decoded = bytes?.toString(StandardCharsets.UTF_8)
             val target = decoded?.let { runCatching { URI(baseUrl).resolve(it).toString() }.getOrNull() }
@@ -245,7 +245,7 @@ internal fun decodeAdflyYsmm(token: String): String? {
     }
 
     val decodedBytes = runCatching {
-        ByteString.decodeBase64(String(combined))?.toByteArray()
+        String(combined).decodeBase64()?.toByteArray()
     }.getOrNull() ?: return null
     val decoded = decodedBytes.toString(StandardCharsets.UTF_8)
     if (decoded.length <= 16) return null
