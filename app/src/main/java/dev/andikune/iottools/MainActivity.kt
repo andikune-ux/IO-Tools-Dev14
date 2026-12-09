@@ -153,7 +153,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
     val developerPreferences = remember { context.getSharedPreferences("idtools_developer_preferences", Context.MODE_PRIVATE) }
     var developerModeEnabled by remember { mutableStateOf(developerPreferences.getBoolean("dev_mode_enabled", false)) }
     var updateDialogVisible by remember { mutableStateOf(false) }
-    var showDeveloperSettings by rememberSaveable { mutableStateOf(false) }
+    var showDeveloperSettings by rememberSaveable { mutableStateOf(false) }\n    var showDownloadManager by rememberSaveable { mutableStateOf(false) }
 
     val appContent: @Composable () -> Unit = {
     Scaffold(
@@ -371,7 +371,7 @@ fun ModernAppTopBar(
 
                 Column {
                     Text(
-                        text = selectedCategory?.label ?: "iD-Tools Dev14",
+                        text = if (showDownloadManager) "Download Manager" else selectedCategory?.label ?: "iD-Tools Dev14",
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold
