@@ -331,6 +331,7 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     var networkDetails by remember { mutableStateOf(readNetworkDetails(context)) }
     var speedTestResult by remember { mutableStateOf(loadNetworkSpeedTestResult(context)) }
     var showSpeedTestDialog by remember { mutableStateOf(false) }
+    var showDeviceDetails by remember { mutableStateOf(false) }
     var speedTestRunning by remember { mutableStateOf(false) }
     var speedTestStage by remember { mutableStateOf("Menyiapkan pengujian") }
     var speedTestProgress by remember { mutableStateOf(0f) }
@@ -829,23 +830,53 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
             }
         }
         item {
-            SectionHeading("IDENTITAS PERANGKAT", "Informasi yang disediakan Android")
-            InfoCard {
-                InfoRow("Pabrikan", snapshot.manufacturer)
-                InfoRow("Model", snapshot.model)
-                InfoRow("Android", "Android ${snapshot.androidVersion} (API ${snapshot.apiLevel})")
-                InfoRow("Security patch", snapshot.securityPatch)
-                InfoRow("Kernel", snapshot.kernel)
-                InfoRow("CPU", "${snapshot.cpuCores} core • ${snapshot.cpuArchitecture}")
-                InfoRow("Frekuensi CPU maksimum", snapshot.cpuMaxFrequency)
-                InfoRow("Resolusi layar", snapshot.screenResolution)
-                InfoRow("Kepadatan layar", snapshot.density)
-                InfoRow("Refresh rate", snapshot.refreshRate)
-                InfoRow("Uptime", snapshot.uptime)
+            SectionHeading("IDENTITAS PERANGKAT", "Ringkasan perangkat")
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF31516B), RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(42.dp).background(Color(0xFF213B53), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Smartphone, null, tint = DashboardCyan, modifier = Modifier.size(23.dp))
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                "${snapshot.manufacturer} ${snapshot.model}".trim(),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "Android ${snapshot.androidVersion} • API ${snapshot.apiLevel}",
+                                color = Color(0xFF9BAEC3),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { showDeviceDetails = true },
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text("Selengkapnya", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(17.dp))
+                    }
+                }
             }
-        }
-        item {
-            Text("Data perangkat dibaca lokal dari Android. Sebagian informasi hardware dapat dibatasi oleh vendor atau versi Android.", color = Color(0xFF8296AA), fontSize = 11.sp)
         }
         item {
             Card(
@@ -902,6 +933,73 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                 }
             }
         }
+    }
+
+    if (showDeviceDetails) {
+        AlertDialog(
+            onDismissRequest = { showDeviceDetails = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Smartphone, null, tint = DashboardCyan)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Identitas Perangkat")
+                }
+            },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("IDENTITAS", color = DashboardCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    InfoCard {
+                        InfoRow("Pabrikan", snapshot.manufacturer)
+                        InfoRow("Model", snapshot.model)
+                        InfoRow("Android", "Android ${snapshot.androidVersion} (API ${snapshot.apiLevel})")
+                        InfoRow("Security patch", snapshot.securityPatch)
+                        InfoRow("Kernel", snapshot.kernel)
+                    }
+                    Text("PROSESOR", color = DashboardCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    InfoCard {
+                        InfoRow("Core tersedia", snapshot.cpuCores.toString())
+                        InfoRow("Arsitektur", snapshot.cpuArchitecture)
+                        InfoRow("Frekuensi maksimum", snapshot.cpuMaxFrequency)
+                    }
+                    Text("MEMORI & PENYIMPANAN", color = DashboardCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    InfoCard {
+                        InfoRow("RAM total", dashboardFormatBytes(snapshot.totalRam))
+                        InfoRow("RAM tersedia", dashboardFormatBytes(snapshot.availableRam))
+                        InfoRow("Penyimpanan total", dashboardFormatBytes(snapshot.totalStorage))
+                        InfoRow("Penyimpanan tersedia", dashboardFormatBytes(snapshot.availableStorage))
+                    }
+                    Text("LAYAR", color = DashboardCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    InfoCard {
+                        InfoRow("Resolusi", snapshot.screenResolution)
+                        InfoRow("Kepadatan", snapshot.density)
+                        InfoRow("Refresh rate", snapshot.refreshRate)
+                    }
+                    Text("BATERAI & SISTEM", color = DashboardCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    InfoCard {
+                        InfoRow("Baterai", "${snapshot.batteryPercent}%")
+                        InfoRow("Suhu baterai", snapshot.batteryTemperature)
+                        InfoRow("Status pengisian", if (snapshot.charging) "Mengisi / penuh" else "Tidak mengisi")
+                        InfoRow("Jaringan", snapshot.networkType)
+                        InfoRow("IP lokal", snapshot.localIp)
+                        InfoRow("Uptime", snapshot.uptime)
+                    }
+                    Text(
+                        "Data dibaca langsung dari Android. Sebagian detail hardware dapat dibatasi oleh vendor atau versi sistem.",
+                        color = Color(0xFF8296AA),
+                        fontSize = 10.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDeviceDetails = false }) { Text("Tutup") }
+            },
+            containerColor = Color(0xFF14283A),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFD3DFEA)
+        )
     }
 
     if (showUpdateDialog) {
