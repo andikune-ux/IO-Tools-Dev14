@@ -332,6 +332,7 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     var speedTestResult by remember { mutableStateOf(loadNetworkSpeedTestResult(context)) }
     var showSpeedTestDialog by remember { mutableStateOf(false) }
     var showDeviceDetails by remember { mutableStateOf(false) }
+    var showSecurityCheck by remember { mutableStateOf(false) }
     var speedTestRunning by remember { mutableStateOf(false) }
     var speedTestStage by remember { mutableStateOf("Menyiapkan pengujian") }
     var speedTestProgress by remember { mutableStateOf(0f) }
@@ -830,6 +831,9 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
             }
         }
         item {
+            SecurityCheckHomeCard(onClick = { showSecurityCheck = true })
+        }
+        item {
             SectionHeading("IDENTITAS PERANGKAT", "Ringkasan perangkat")
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
@@ -933,6 +937,10 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                 }
             }
         }
+    }
+
+    if (showSecurityCheck) {
+        SecurityCheckScreen(onClose = { showSecurityCheck = false })
     }
 
     if (showDeviceDetails) {
