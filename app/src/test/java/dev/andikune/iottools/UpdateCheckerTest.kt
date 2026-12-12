@@ -35,8 +35,6 @@ class UpdateCheckerTest {
 
         assertNull(UpdateChecker.selectLatestPublishedVersion(releases))
     }
-}
-
 
     @Test
     fun fallbackReleasePageFindsLatestVersionAndTrustedApkWhenApiIsUnavailable() {
@@ -77,3 +75,4 @@ class UpdateCheckerTest {
         assertEquals(false, result?.updateAvailable)
         assertNull(result?.apkDownloadUrl)
     }
+}
