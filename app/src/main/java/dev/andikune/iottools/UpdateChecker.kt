@@ -35,7 +35,7 @@ internal object UpdateChecker {
         val apiFailure = apiAttempt.exceptionOrNull()
         val fallback = runCatching { checkReleasePage(currentVersion) }.getOrNull()
         if (fallback != null) return fallback
-        val reason = apiFailure.message?.takeIf { it.isNotBlank() } ?: "koneksi API gagal"
+        val reason = apiFailure?.message?.takeIf { it.isNotBlank() } ?: "koneksi API gagal"
         error("Pemeriksaan GitHub API gagal ($reason) dan sumber cadangan GitHub tidak dapat dibaca. Coba lagi beberapa saat.")
     }
 
