@@ -462,7 +462,9 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
         loadWeather()
     }
     LaunchedEffect(Unit) { savedApks = loadSavedUpdateApks() }
-    LaunchedEffect(updateDownloadState.result) { savedApks = loadSavedUpdateApks() }
+    LaunchedEffect(updateDownloadState.result) {
+        savedApks = loadSavedUpdateApks(updateDownloadState.result)
+    }
     LaunchedEffect(Unit) {
         // Selalu periksa release saat dashboard dibuka, lalu ulangi selama aplikasi aktif.
         checkForUpdates(showResult = false)
@@ -926,7 +928,7 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("APK YANG SUDAH DIUNDUH", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { savedApks = loadSavedUpdateApks() }) { Icon(Icons.Default.Refresh, contentDescription = "Muat ulang daftar APK", tint = DashboardCyan) }
+                        IconButton(onClick = { savedApks = loadSavedUpdateApks(updateDownloadState.result) }) { Icon(Icons.Default.Refresh, contentDescription = "Muat ulang daftar APK", tint = DashboardCyan) }
                     }
                     if (savedApks.isEmpty()) Text("Belum ada APK yang dapat ditampilkan dari folder Pembaruan Aplikasi.", color = Color(0xFF9BAEC3), fontSize = 12.sp)
                     else savedApks.forEach { saved ->
@@ -1024,6 +1026,9 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
 
     if (showUpdateDialog) {
         val result = updateCheckResult
+        val downloadedCurrentVersion = result?.let {
+            updateDownloadState.result?.version == it.latestVersion
+        } == true
         AlertDialog(
             onDismissRequest = { if (!updateDownloadState.isDownloading) showUpdateDialog = false },
             title = { Text(if (updateCheckError != null || updateDownloadState.errorMessage != null) "Update iD-Tools" else if (result?.updateAvailable == true) "Update tersedia" else "Aplikasi sudah terbaru") },
@@ -1084,7 +1089,7 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                     }
-                    if (updateDownloadState.result?.version == result?.latestVersion) {
+                    if (downloadedCurrentVersion) {
                         Text("APK selesai diunduh dan siap dipasang.")
                         Text("Lokasi: Penyimpanan Internal/IO Tools/Pembaruan Aplikasi", color = Color(0xFF9BAEC3), fontSize = 11.sp)
                     }
@@ -1092,8 +1097,8 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
             },
             confirmButton = {
                 TextButton(enabled = result?.updateAvailable == true && !updateDownloadState.isDownloading, onClick = {
-                    if (updateDownloadState.result?.version == result?.latestVersion) installDownloadedUpdate() else beginUpdateDownload()
-                }) { Text(if (updateDownloadState.result?.version == result?.latestVersion) "Pasang" else if (updateDownloadState.isDownloading) "Mengunduh…" else "Unduh APK") }
+                    if (downloadedCurrentVersion) installDownloadedUpdate() else beginUpdateDownload()
+                }) { Text(if (downloadedCurrentVersion) "Pasang" else if (updateDownloadState.isDownloading) "Mengunduh…" else "Unduh APK") }
             },
             dismissButton = {
                 if (result?.updateAvailable == true) {
@@ -1371,10 +1376,21 @@ private fun formatUpdateSpeed(bytesPerSecond: Long): String =
     if (bytesPerSecond <= 0L) "Menghitung..." else "${formatUpdateBytes(bytesPerSecond)}/s"
 
 
-private fun loadSavedUpdateApks(): List<SavedUpdateApk> = runCatching {
+private fun loadSavedUpdateApks(
+    latestDownload: UpdateApkDownloadResult? = null
+): List<SavedUpdateApk> = runCatching {
     val folder = StorageAccess.updateDirectory()
-    if (!folder.isDirectory) emptyList() else folder.listFiles().orEmpty()
-        .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+    val folderFiles = if (folder.isDirectory) {
+        folder.listFiles().orEmpty()
+            .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+    } else emptyList()
+    // The download controller is the authoritative source for the just-verified file.
+    // Include it even if directory enumeration is temporarily stale on scoped-storage devices.
+    val justDownloaded = latestDownload?.file?.takeIf {
+        it.isFile && it.length() > 0L && it.extension.equals("apk", ignoreCase = true)
+    }
+    (folderFiles + listOfNotNull(justDownloaded))
+        .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
         .sortedByDescending { it.lastModified() }
         .map(::SavedUpdateApk)
 }.getOrDefault(emptyList())

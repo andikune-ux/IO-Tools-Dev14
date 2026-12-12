@@ -33,10 +33,12 @@ internal object UpdateChecker {
         val apiAttempt = runCatching { checkReleaseApi(currentVersion) }
         apiAttempt.getOrNull()?.let { return it }
         val apiFailure = apiAttempt.exceptionOrNull()
-        val fallback = runCatching { checkReleasePage(currentVersion) }.getOrNull()
-        if (fallback != null) return fallback
+        val atomFallback = runCatching { checkReleaseAtom(currentVersion) }.getOrNull()
+        if (atomFallback != null) return atomFallback
+        val pageFallback = runCatching { checkReleasePage(currentVersion) }.getOrNull()
+        if (pageFallback != null) return pageFallback
         val reason = apiFailure?.message?.takeIf { it.isNotBlank() } ?: "koneksi API gagal"
-        error("Pemeriksaan GitHub API gagal ($reason) dan sumber cadangan GitHub tidak dapat dibaca. Coba lagi beberapa saat.")
+        error("Pemeriksaan GitHub API gagal ($reason). Feed rilis dan halaman cadangan GitHub juga tidak dapat dibaca. Periksa koneksi lalu coba lagi.")
     }
 
     private fun checkReleaseApi(currentVersion: String): UpdateCheckResult {
@@ -86,6 +88,60 @@ internal object UpdateChecker {
                 .ifBlank { commitDetails.ifBlank { "Pembaruan versi $latest tersedia. Catatan rilis belum tersedia." } }
             return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
         }
+    }
+
+    private fun checkReleaseAtom(currentVersion: String): UpdateCheckResult? {
+        val request = Request.Builder()
+            .url("https://github.com/andikune-ux/IO-Tools-Dev14/releases.atom")
+            .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+            .header("Accept", "application/atom+xml,application/xml;q=0.9,*/*;q=0.8")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val xml = response.body?.string()?.takeIf { it.length in 1..2_000_000 } ?: return null
+            return parseReleaseAtom(xml, currentVersion)
+        }
+    }
+
+    internal fun parseReleaseAtom(xml: String, currentVersion: String): UpdateCheckResult? {
+        val entries = Regex("""(?is)<entry\b[^>]*>(.*?)</entry>""")
+            .findAll(xml)
+            .mapNotNull { match ->
+                val entry = match.groupValues[1]
+                val link = Regex("""https://github\.com/andikune-ux/IO-Tools-Dev14/releases/tag/([^"'<>\s&]+)""")
+                    .find(entry)?.groupValues?.get(1) ?: return@mapNotNull null
+                val tag = link.replace("&amp;", "&")
+                val version = tag.removePrefix("v").removePrefix("V")
+                if (parseVersion(version) == null) return@mapNotNull null
+                val content = Regex("""(?is)<content\b[^>]*>(.*?)</content>""")
+                    .find(entry)?.groupValues?.get(1).orEmpty()
+                val title = Regex("""(?is)<title\b[^>]*>(.*?)</title>""")
+                    .find(entry)?.groupValues?.get(1).orEmpty()
+                val notes = (content.ifBlank { title })
+                    .replace(Regex("""<[^>]+>"""), " ")
+                    .replace("&lt;", "<").replace("&gt;", ">")
+                    .replace("&quot;", "\\\"").replace("&#39;", "'").replace("&amp;", "&")
+                    .replace(Regex("""\s+"""), " ").trim().take(4000)
+                Triple(tag, version, notes)
+            }
+            .toList()
+        val latest = entries.maxWithOrNull { first, second -> compareVersions(first.second, second.second) }
+            ?: return null
+        val releaseUrl = "https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/${latest.first}"
+        if (!isTrustedReleasePage(releaseUrl)) return null
+        val available = compareVersions(latest.second, currentVersion) > 0
+        val apkUrl = if (available) {
+            "https://github.com/andikune-ux/IO-Tools-Dev14/releases/download/${latest.first}/iD-Tools-Dev14-Release.apk"
+                .takeIf(::isTrustedApkUrl) ?: return null
+        } else null
+        val notes = latest.third.ifBlank {
+            "Pembaruan versi ${latest.second} tersedia. Catatan rilis dapat dilihat di halaman GitHub."
+        }
+        return UpdateCheckResult(
+            currentVersion, latest.second, available, releaseUrl, apkUrl, notes,
+            "Feed rilis GitHub digunakan sebagai sumber cadangan. Detail commit lengkap tidak tersedia melalui feed."
+        )
     }
 
     private fun checkReleasePage(currentVersion: String): UpdateCheckResult? {

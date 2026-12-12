@@ -37,6 +37,45 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun atomFeedFallbackFindsLatestPublishedReleaseAndItsApk() {
+        val xml = """
+            <feed>
+              <entry>
+                <title>Release v1.4.0-960</title>
+                <link rel="alternate" href="https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/v1.4.0-960"/>
+                <content type="html">Rilis lama</content>
+              </entry>
+              <entry>
+                <title>Release v1.4.0-962</title>
+                <link rel="alternate" href="https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/v1.4.0-962"/>
+                <content type="html">Perbaikan terbaru</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val result = UpdateChecker.parseReleaseAtom(xml, "1.4.0-960")
+        assertEquals("1.4.0-962", result?.latestVersion)
+        assertEquals(true, result?.updateAvailable)
+        assertEquals(
+            "https://github.com/andikune-ux/IO-Tools-Dev14/releases/download/v1.4.0-962/iD-Tools-Dev14-Release.apk",
+            result?.apkDownloadUrl
+        )
+        assertEquals("Perbaikan terbaru", result?.releaseNotes)
+    }
+
+    @Test
+    fun atomFeedFallbackRejectsUntrustedReleaseEntries() {
+        val xml = """
+            <feed>
+              <entry>
+                <title>Release v1.4.0-962</title>
+                <link rel="alternate" href="https://example.com/releases/tag/v1.4.0-962"/>
+              </entry>
+            </feed>
+        """.trimIndent()
+        assertNull(UpdateChecker.parseReleaseAtom(xml, "1.4.0-960"))
+    }
+
+    @Test
     fun fallbackReleasePageFindsLatestVersionAndTrustedApkWhenApiIsUnavailable() {
         val html = """<a href="/andikune-ux/IO-Tools-Dev14/releases/download/v1.4.0-962/iD-Tools-Dev14-Release.apk">APK</a>"""
         val result = UpdateChecker.parseReleasePage(
