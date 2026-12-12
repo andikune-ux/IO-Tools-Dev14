@@ -6,6 +6,11 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
@@ -34,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -160,6 +167,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var phoneLimitInput by remember { mutableStateOf(snapshot.ratedMaximumW?.toString().orEmpty()) }
     var chargerLimitInput by remember { mutableStateOf("") }
     var bypassResult by remember { mutableStateOf<String?>(null) }
+    var bypassAnimationState by remember { mutableStateOf("idle") } }
     var sessionStartedAt by remember { mutableStateOf(if (snapshot.charging) SystemClock.elapsedRealtime() else 0L) }
     var bypassPercent by remember { mutableStateOf<Int?>(null) }
     var beforeRatePerHour by remember { mutableStateOf<Float?>(null) }
@@ -167,6 +175,13 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var lastRateSampleAt by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     var lastRateSamplePercent by remember { mutableStateOf(snapshot.percent) }
     var completedSessionDurationMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(bypassAnimationState) {
+        if (bypassAnimationState == "checking") {
+            delay(1400)
+            bypassAnimationState = "complete"
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -345,6 +360,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                         )
                         Button(
                             onClick = {
+                                bypassAnimationState = "checking"
                                 snapshot = readChargingSnapshot(context)
                                 if (snapshot.charging) {
                                     bypassPercent = snapshot.percent
@@ -356,26 +372,72 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 val chargerLimit = chargerLimitInput.toIntOrNull()?.takeIf { it in 1..500 }
                                 bypassResult = when {
                                     !snapshot.charging && !snapshot.full ->
-                                        "Sambungkan charger yang ingin diperiksa, lalu tekan BYPASS lagi."
+                                        "Charger belum terdeteksi. Sambungkan charger untuk memeriksa kondisi pengisian."
                                     phoneLimit == null ->
                                         "Batas daya HP belum valid. Masukkan angka sesuai spesifikasi resmi perangkat."
                                     chargerLimit == null ->
                                         "Daya adaptor belum diisi. Masukkan angka pada label atau spesifikasi resmi charger."
                                     else -> {
                                         val theoreticalLimit = minOf(phoneLimit, chargerLimit)
-                                        "Batas teoritis bersama: hingga ${theoreticalLimit} W sebelum memperhitungkan protokol, kabel, suhu, dan kondisi baterai. HP tetap menegosiasikan daya melalui pengendali pengisian bawaannya; aplikasi tidak memaksa kontrak daya."
+                                        "Batas teoritis bersama: hingga ${theoreticalLimit} W. Kecepatan aktual tetap ditentukan protokol, kabel, suhu, dan pengendali pengisian HP."
                                     }
                                 }
                             },
+                            enabled = bypassAnimationState != "checking",
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24513F))
                         ) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            if (bypassAnimationState == "checking") {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(17.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
                             Spacer(Modifier.size(7.dp))
-                            Text("BYPASS CHARGER")
+                            Text(if (bypassAnimationState == "checking") "MEMERIKSA..." else "BYPASS CHARGER")
                         }
-                        bypassResult?.let {
-                            Text(it, color = Color(0xFFF0C878), fontSize = 11.sp)
+                        AnimatedVisibility(
+                            visible = bypassAnimationState != "idle",
+                            enter = fadeIn() + scaleIn(initialScale = 0.96f),
+                            exit = fadeOut() + scaleOut(targetScale = 0.96f)
+                        ) {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (bypassAnimationState == "checking") Color(0xFF18364A) else Color(0xFF173B32)
+                                ),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(13.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    if (bypassAnimationState == "checking") {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(34.dp),
+                                            color = Color(0xFF65C5E8),
+                                            strokeWidth = 3.dp
+                                        )
+                                        Text("MEMERIKSA KOMPATIBILITAS", color = Color(0xFF8ED9F2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Membaca status pengisian dan menghitung batas teoritis HP-adaptor...", color = Color(0xFFB8C7D6), fontSize = 10.sp)
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = Color(0xFF65C5E8),
+                                            trackColor = Color(0xFF30495A)
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF65D6A3), modifier = Modifier.size(32.dp))
+                                        Text("PEMERIKSAAN SELESAI", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        bypassResult?.let {
+                                            Text(it, color = Color(0xFFD2E0E8), fontSize = 10.sp)
+                                        }
+                                        Text("Animasi ini menandai pemeriksaan aplikasi, bukan aktivasi paksa protokol fast charging.", color = Color(0xFF9BAEC3), fontSize = 9.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
