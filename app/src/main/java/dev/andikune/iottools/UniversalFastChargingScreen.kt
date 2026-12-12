@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
 
 private data class ChargingSnapshot(
@@ -172,7 +174,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var chargerLimitInput by remember { mutableStateOf("") }
     var bypassResult by remember { mutableStateOf<String?>(null) }
     var bypassAnimationState by remember { mutableStateOf("idle") }
-    var sessionStartedAt by remember { mutableStateOf(if (snapshot.charging) SystemClock.elapsedRealtime() else 0L) }
+    val sessionPrefs = remember(context) { context.getSharedPreferences("universal_fast_charging_sessions", Context.MODE_PRIVATE) }
+    var sessionStartedAt by remember { mutableStateOf(if (snapshot.charging) sessionPrefs.getLong("active_start", 0L).takeIf { it > 0L } ?: System.currentTimeMillis() else sessionPrefs.getLong("active_start", 0L)) }
+    var sessionHistory by remember { mutableStateOf(sessionPrefs.getString("history", "[]") ?: "[]") }
     var bypassPercent by remember { mutableStateOf<Int?>(null) }
     var beforeRatePerHour by remember { mutableStateOf<Float?>(null) }
     var afterRatePerHour by remember { mutableStateOf<Float?>(null) }
@@ -192,7 +196,8 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
             val next = readChargingSnapshot(context)
             val now = SystemClock.elapsedRealtime()
             if (next.charging && sessionStartedAt == 0L) {
-                sessionStartedAt = now
+                sessionStartedAt = System.currentTimeMillis()
+                sessionPrefs.edit().putLong("active_start", sessionStartedAt).apply()
                 completedSessionDurationMs = 0L
                 bypassPercent = null
                 beforeRatePerHour = null
@@ -200,12 +205,15 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                 lastRateSampleAt = now
                 lastRateSamplePercent = next.percent
             }
-            if (next.full && sessionStartedAt > 0L) {
-                completedSessionDurationMs = (now - sessionStartedAt).coerceAtLeast(0L)
-                sessionStartedAt = 0L
-            }
-            if (!next.charging && !next.full && sessionStartedAt > 0L) {
-                completedSessionDurationMs = (now - sessionStartedAt).coerceAtLeast(0L)
+            if ((next.full || !next.charging) && sessionStartedAt > 0L) {
+                val endedAt = System.currentTimeMillis()
+                val duration = (endedAt - sessionStartedAt).coerceAtLeast(0L)
+                completedSessionDurationMs = duration
+                val history = runCatching { JSONArray(sessionHistory) }.getOrElse { JSONArray() }
+                history.put(JSONObject().put("startedAt", sessionStartedAt).put("endedAt", endedAt).put("startPercent", lastRateSamplePercent).put("endPercent", next.percent).put("durationMs", duration).put("completed", next.full))
+                while (history.length() > 10) history.remove(0)
+                sessionHistory = history.toString()
+                sessionPrefs.edit().putString("history", sessionHistory).remove("active_start").apply()
                 sessionStartedAt = 0L
             }
             if (next.charging && now - lastRateSampleAt >= 120_000L) {
@@ -238,7 +246,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     val temperature = snapshot.temperatureC?.let {
         String.format(Locale.getDefault(), "%.1f °C", it)
     } ?: "Tidak tersedia"
-    val elapsedMs = if (sessionStartedAt > 0L && (snapshot.charging || snapshot.full)) (SystemClock.elapsedRealtime() - sessionStartedAt).coerceAtLeast(0L) else completedSessionDurationMs
+    val elapsedMs = if (sessionStartedAt > 0L) (System.currentTimeMillis() - sessionStartedAt).coerceAtLeast(0L) else completedSessionDurationMs
     fun durationLabel(ms: Long): String {
         val totalMinutes = (ms / 60_000L).coerceAtLeast(0L)
         return String.format(Locale.getDefault(), "%02d jam %02d menit", totalMinutes / 60L, totalMinutes % 60L)
@@ -327,6 +335,25 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             Text(remainingLabel(afterRatePerHour), color = Color.White, fontSize = 11.sp)
                         }
                         Text("Estimasi memakai perubahan persentase yang teramati. Android melaporkan level baterai dalam bilangan bulat pada perangkat ini; angka desimal tidak dibuat-buat.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                        Text("Riwayat sesi tersimpan lokal di perangkat (maksimal 10 sesi).", color = Color(0xFF8ED9BD), fontSize = 9.sp)
+                    }
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("RIWAYAT PENGISIAN", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        val history = runCatching { JSONArray(sessionHistory) }.getOrElse { JSONArray() }
+                        if (history.length() == 0) {
+                            Text("Belum ada sesi pengisian yang selesai direkam.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                        } else {
+                            for (index in history.length() - 1 downTo 0) {
+                                val item = history.optJSONObject(index) ?: continue
+                                val start = item.optInt("startPercent", -1)
+                                val end = item.optInt("endPercent", -1)
+                                val duration = item.optLong("durationMs", 0L)
+                                val status = if (item.optBoolean("completed")) "Penuh" else "Terputus"
+                                Text("$start% → $end% • ${durationLabel(duration)} • $status", color = Color(0xFFB8C7D6), fontSize = 10.sp)
+                            }
+                        }
                     }
                 }
 
