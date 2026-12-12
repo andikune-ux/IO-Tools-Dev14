@@ -154,13 +154,12 @@ fun UniversalFastChargingHomeCard(onClick: () -> Unit) {
                 Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("UNIVERSAL FAST CHARGING", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("Monitor daya, suhu, dan kompatibilitas charger", color = Color(0xFF9BAEC3), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Fast Charge", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Button(
                 onClick = onClick,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF344B5E))
-            ) { Text("Buka", fontSize = 11.sp) }
+            ) { Icon(Icons.Default.Bolt, contentDescription = "Buka Fast Charge", modifier = Modifier.size(18.dp)) }
         }
     }
 }
@@ -295,10 +294,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(26.dp))
                     Spacer(Modifier.size(9.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("UNIVERSAL FAST CHARGING", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("Monitor lokal • Non-Root", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                        Text("Fast Charge", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    TextButton(onClick = onClose) { Text("Tutup") }
+                    TextButton(onClick = onClose) { Text("×", fontSize = 22.sp) }
                 }
 
                 Card(
@@ -321,24 +319,21 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             if (remaining > 0f) Box(Modifier.weight(remaining.coerceAtLeast(0.01f)).fillMaxSize())
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                if (bypassPercent == null) "Progres pengisian ${snapshot.percent}%" else "Sebelum ${beforeSegment}%",
-                                color = Color(0xFF75BDE5), fontSize = 10.sp
-                            )
-                            if (bypassPercent != null) {
-                                Text("Sesudah ${afterSegment}%", color = Color(0xFF65D6A3), fontSize = 10.sp)
-                            }
+                            Text(if (bypassPercent == null) "${snapshot.percent}%" else "◀ ${beforeSegment}%", color = Color(0xFF75BDE5), fontSize = 10.sp)
+                            if (bypassPercent != null) Text("${afterSegment}% ▶", color = Color(0xFF65D6A3), fontSize = 10.sp)
                         }
-                        Text("Target 100% • tersisa ${(100 - snapshot.percent).coerceAtLeast(0)}%", color = Color(0xFF9BAEC3), fontSize = 10.sp)
-                        Text(snapshot.modelName, color = Color(0xFFB8C7D6), fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("100%", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                            Text("−${(100 - snapshot.percent).coerceAtLeast(0)}%", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                        }
+                        Text(snapshot.modelName, color = Color(0xFFB8C7D6), fontSize = 11.sp)
                     }
                 }
 
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("DURASI & ESTIMASI PENGISIAN", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Durasi sesi", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Durasi sesi", tint = Color(0xFF9BAEC3), modifier = Modifier.size(16.dp))
                             Text(
                                 if (sessionStartedAt > 0L || completedSessionDurationMs > 0L) durationLabel(elapsedMs)
                                 else if (snapshot.full) "Sudah penuh (durasi tidak tercatat)"
@@ -346,45 +341,42 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Estimasi sebelum titik uji", color = Color(0xFF75BDE5), fontSize = 11.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Speed, contentDescription = "Sebelum", tint = Color(0xFF75BDE5), modifier = Modifier.size(16.dp))
                             Text(remainingLabel(beforeRatePerHour), color = Color.White, fontSize = 11.sp)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Estimasi setelah titik uji", color = Color(0xFF65D6A3), fontSize = 11.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Sesudah", tint = Color(0xFF65D6A3), modifier = Modifier.size(16.dp))
                             Text(remainingLabel(afterRatePerHour), color = Color.White, fontSize = 11.sp)
                         }
-                        Text("Estimasi memakai perubahan persentase yang teramati. Android melaporkan level baterai dalam bilangan bulat pada perangkat ini; angka desimal tidak dibuat-buat.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
-                        Text("Riwayat sesi tersimpan lokal di perangkat (maksimal 10 sesi).", color = Color(0xFF8ED9BD), fontSize = 9.sp)
                     }
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("RIWAYAT PENGISIAN", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Refresh, contentDescription = "Riwayat", tint = Color(0xFF8ED9BD), modifier = Modifier.size(17.dp))
                         val history = runCatching { JSONArray(sessionHistory) }.getOrElse { JSONArray() }
                         if (history.length() == 0) {
-                            Text("Belum ada sesi pengisian yang selesai direkam.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
+                            Text("—", color = Color(0xFF9BAEC3), fontSize = 12.sp)
                         } else {
                             for (index in history.length() - 1 downTo 0) {
                                 val item = history.optJSONObject(index) ?: continue
                                 val start = item.optInt("startPercent", -1)
                                 val end = item.optInt("endPercent", -1)
                                 val duration = item.optLong("durationMs", 0L)
-                                val status = when (item.optString("endReason")) { "full" -> "Penuh"; "unknown_gap" -> "Waktu akhir tidak diketahui"; else -> "Terputus" }
-                                Text("$start% → $end% • ${durationLabel(duration)} • $status", color = Color(0xFFB8C7D6), fontSize = 10.sp)
+                                val status = when (item.optString("endReason")) { "full" -> "✓"; "unknown_gap" -> "?"; else -> "↯" }
+                                Text("$start% → $end%  •  ${durationLabel(duration)}  $status", color = Color(0xFFB8C7D6), fontSize = 10.sp)
                             }
                         }
                     }
                 }
 
-                Text("PEMANTAUAN BATERAI", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ChargingMetricCard("Estimasi daya baterai", estimatedPower, Icons.Default.Speed, Modifier.weight(1f))
-                    ChargingMetricCard("Arus baterai", current, Icons.Default.Bolt, Modifier.weight(1f))
+                    ChargingMetricCard("Watt baterai", estimatedPower, Icons.Default.Speed, Modifier.weight(1f))
+                    ChargingMetricCard("Arus", current, Icons.Default.Bolt, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    ChargingMetricCard("Tegangan baterai", voltage, Icons.Default.Cable, Modifier.weight(1f))
-                    ChargingMetricCard("Suhu baterai", temperature, Icons.Default.Thermostat, Modifier.weight(1f))
+                    ChargingMetricCard("Volt", voltage, Icons.Default.Cable, Modifier.weight(1f))
+                    ChargingMetricCard("Suhu", temperature, Icons.Default.Thermostat, Modifier.weight(1f))
                 }
 
                 Card(
@@ -392,17 +384,15 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("UJI KOMPATIBILITAS CHARGER BEDA MEREK", color = Color(0xFFF0C878), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(bypassPercent?.let { "Titik pembanding tercatat pada ${it}%." } ?: "Titik pembanding belum dicatat.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
-                        Text(
-                            "Masukkan batas maksimum pengisian HP dan daya maksimum adaptor dari spesifikasi resminya. Berlaku untuk semua merek; nilai yang tidak dikenali tidak akan ditebak.",
-                            color = Color(0xFFB8C7D6), fontSize = 11.sp
-                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Cable, contentDescription = "Kompatibilitas", tint = Color(0xFFF0C878), modifier = Modifier.size(18.dp))
+                            Text(bypassPercent?.let { "${it}%" } ?: "—", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                        }
                         OutlinedTextField(
                             value = phoneLimitInput,
                             onValueChange = { phoneLimitInput = it.filter(Char::isDigit).take(3) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Batas maksimum HP (W)") },
+                            label = { Text("HP (W)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
@@ -410,7 +400,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             value = chargerLimitInput,
                             onValueChange = { chargerLimitInput = it.filter(Char::isDigit).take(3) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Daya maksimum adaptor (W)") },
+                            label = { Text("Adaptor (W)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
@@ -428,14 +418,14 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 val chargerLimit = chargerLimitInput.toIntOrNull()?.takeIf { it in 1..500 }
                                 bypassResult = when {
                                     !snapshot.charging && !snapshot.full ->
-                                        "Charger belum terdeteksi. Sambungkan charger untuk memeriksa kondisi pengisian."
+                                        "Sambungkan charger."
                                     phoneLimit == null ->
-                                        "Batas daya HP belum valid. Masukkan angka sesuai spesifikasi resmi perangkat."
+                                        "Isi batas HP (W)."
                                     chargerLimit == null ->
-                                        "Daya adaptor belum diisi. Masukkan angka pada label atau spesifikasi resmi charger."
+                                        "Isi daya adaptor (W)."
                                     else -> {
                                         val theoreticalLimit = minOf(phoneLimit, chargerLimit)
-                                        "Batas teoritis bersama: hingga ${theoreticalLimit} W. Kecepatan aktual tetap ditentukan protokol, kabel, suhu, dan pengendali pengisian HP."
+                                        "Batas teoritis ≤ ${theoreticalLimit} W. Aktual bergantung protokol dan kabel."
                                     }
                                 }
                             },
@@ -453,7 +443,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
                             }
                             Spacer(Modifier.size(7.dp))
-                            Text(if (bypassAnimationState == "checking") "MEMERIKSA..." else "UJI KOMPATIBILITAS")
+                            Text(if (bypassAnimationState == "checking") "..." else "⚡ UJI")
                         }
                         AnimatedVisibility(
                             visible = bypassAnimationState != "idle",
@@ -477,8 +467,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                             color = Color(0xFF65C5E8),
                                             strokeWidth = 3.dp
                                         )
-                                        Text("MEMERIKSA KOMPATIBILITAS", color = Color(0xFF8ED9F2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Text("Membaca status pengisian dan menghitung batas teoritis HP-adaptor...", color = Color(0xFFB8C7D6), fontSize = 10.sp)
+                                        Text("...", color = Color(0xFF8ED9F2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         LinearProgressIndicator(
                                             modifier = Modifier.fillMaxWidth(),
                                             color = Color(0xFF65C5E8),
@@ -486,11 +475,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                         )
                                     } else {
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF65D6A3), modifier = Modifier.size(32.dp))
-                                        Text("PEMERIKSAAN SELESAI", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         bypassResult?.let {
-                                            Text(it, color = Color(0xFFD2E0E8), fontSize = 10.sp)
+                                            Text(it, color = Color(0xFFD2E0E8), fontSize = 11.sp)
                                         }
-                                        Text("Animasi ini menandai pemeriksaan aplikasi, bukan aktivasi paksa protokol fast charging.", color = Color(0xFF9BAEC3), fontSize = 9.sp)
                                     }
                                 }
                             }
@@ -503,16 +490,10 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("KEMAMPUAN PERANGKAT", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            snapshot.ratedMaximumW?.let { "Profil spesifikasi yang dikenali: maksimum hingga ${it} W." }
-                                ?: "Profil daya maksimum model ini belum tersedia di database lokal.",
-                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            "Angka maksimum adalah spesifikasi perangkat, bukan daya yang sedang diterima. Untuk model yang belum dikenali, isi batas resmi HP pada panel BYPASS.",
-                            color = Color(0xFF9BAEC3), fontSize = 11.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Batas perangkat", tint = Color(0xFF8ED9BD), modifier = Modifier.size(20.dp))
+                            Text(snapshot.ratedMaximumW?.let { "≤ ${it} W" } ?: "— W", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
@@ -522,20 +503,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Cable, contentDescription = null, tint = Color(0xFFF0C878))
+                            Icon(Icons.Default.Cable, contentDescription = "Info protokol", tint = Color(0xFFF0C878), modifier = Modifier.size(19.dp))
                             Spacer(Modifier.size(7.dp))
-                            Text("ANALISIS KOMPATIBILITAS", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            if (!compatibilityChecked) "Jalankan pemeriksaan untuk melihat batas pembacaan dan rekomendasi perangkat ini."
-                            else "Android tidak menyediakan identitas protokol proprietary charger melalui API baterai standar. Kecocokan SUPERVOOC, PD/PPS, atau protokol Infinix tidak dapat dipastikan hanya dari aplikasi.",
-                            color = Color(0xFFB8C7D6), fontSize = 11.sp
-                        )
-                        if (compatibilityChecked) {
-                            Text(
-                                "Untuk mengukur daya pada port USB dan mengidentifikasi protokol, gunakan USB power meter yang mendukung protokol terkait. Jangan menyimpulkan watt charger dari estimasi daya baterai.",
-                                color = Color(0xFFF0C878), fontSize = 11.sp
-                            )
+                            Text(if (compatibilityChecked) "USB meter diperlukan" else "—", color = Color(0xFFB8C7D6), fontSize = 11.sp)
                         }
                         Button(
                             onClick = { snapshot = readChargingSnapshot(context); compatibilityChecked = true },
@@ -544,7 +514,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.size(7.dp))
-                            Text(if (compatibilityChecked) "Periksa Ulang" else "Pindai Kompatibilitas")
+                            Icon(Icons.Default.Refresh, contentDescription = "Pindai ulang")
                         }
                     }
                 }
@@ -554,19 +524,12 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("INTEGRASI ALAT UKUR USB", color = Color(0xFFF0C878), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Tahap integrasi eksternal disiapkan. Pembacaan protokol dan daya port USB memerlukan meter USB-C/USB-A yang kompatibel; belum dapat dilakukan langsung oleh aplikasi Non-Root.",
-                            color = Color(0xFFB8C7D6), fontSize = 11.sp
-                        )
+                        Icon(Icons.Default.Cable, contentDescription = "Alat ukur USB eksternal", tint = Color(0xFFF0C878), modifier = Modifier.size(18.dp))
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Catatan: arus dan watt di layar adalah pembacaan/estimasi sisi baterai, bukan keluaran adaptor. Aplikasi tidak mengubah tegangan, arus, atau batas keselamatan pengisian.",
-                    color = Color(0xFF8195A9), fontSize = 10.sp
-                )
+                Icon(Icons.Default.CheckCircle, contentDescription = "Pembacaan baterai; bukan daya port adaptor", tint = Color(0xFF8195A9), modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -585,9 +548,8 @@ private fun ChargingMetricCard(
         shape = RoundedCornerShape(15.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = Color(0xFF8ED9BD), modifier = Modifier.size(19.dp))
-            Text(label, color = Color(0xFF9BAEC3), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, contentDescription = label, tint = Color(0xFF8ED9BD), modifier = Modifier.size(21.dp))
+            Text(value, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
