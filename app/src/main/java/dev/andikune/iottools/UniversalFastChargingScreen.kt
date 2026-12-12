@@ -1,0 +1,323 @@
+package dev.andikune.iottools
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.abs
+
+private data class ChargingSnapshot(
+    val percent: Int,
+    val charging: Boolean,
+    val full: Boolean,
+    val temperatureC: Float?,
+    val batteryVoltageV: Float?,
+    val currentMilliAmp: Float?,
+    val estimatedBatteryPowerW: Float?,
+    val powerSource: String,
+    val modelName: String,
+    val ratedMaximumW: Int?
+)
+
+private fun readChargingSnapshot(context: Context): ChargingSnapshot {
+    val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+    val percent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else 0
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+    val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+    val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+    val full = status == BatteryManager.BATTERY_STATUS_FULL
+
+    val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    val currentUa = runCatching {
+        batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+    }.getOrNull()?.takeIf { it != Long.MIN_VALUE && it != 0L }?.let { abs(it).toFloat() }
+    val currentMa = currentUa?.div(1000f)
+    val voltageV = voltageMv.takeIf { it > 0 }?.div(1000f)
+    val batteryPowerW = if (currentUa != null && voltageMv > 0 && charging) {
+        currentUa * voltageMv / 1_000_000_000f
+    } else null
+
+    val modelIdentity = listOf(Build.MODEL, Build.DEVICE, Build.PRODUCT).joinToString(" ").uppercase(Locale.ROOT)
+    val ratedMaximum = when {
+        modelIdentity.contains("RMX3710") || modelIdentity.contains("C55") -> 33
+        modelIdentity.contains("X6827") || modelIdentity.contains("HOT 20S") -> 18
+        else -> null
+    }
+    val source = when (plugged) {
+        BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+        BatteryManager.BATTERY_PLUGGED_AC -> "Adaptor AC"
+        BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Nirkabel"
+        else -> if (charging || full) "Sumber daya tidak diketahui" else "Tidak terhubung"
+    }
+
+    return ChargingSnapshot(
+        percent = percent,
+        charging = charging,
+        full = full,
+        temperatureC = tempTenths.takeIf { it >= 0 }?.div(10f),
+        batteryVoltageV = voltageV,
+        currentMilliAmp = currentMa,
+        estimatedBatteryPowerW = batteryPowerW,
+        powerSource = source,
+        modelName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+        ratedMaximumW = ratedMaximum
+    )
+}
+
+@Composable
+fun UniversalFastChargingHomeCard(onClick: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF31516B), RoundedCornerShape(20.dp))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(42.dp).background(Color(0xFF263B4D), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(24.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("UNIVERSAL FAST CHARGING", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Monitor daya, suhu, dan kompatibilitas charger", color = Color(0xFF9BAEC3), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Button(
+                onClick = onClick,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF344B5E))
+            ) { Text("Buka", fontSize = 11.sp) }
+        }
+    }
+}
+
+@Composable
+fun UniversalFastChargingScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var snapshot by remember { mutableStateOf(readChargingSnapshot(context)) }
+    var compatibilityChecked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = readChargingSnapshot(context)
+            delay(1000)
+        }
+    }
+
+    val chargingLabel = when {
+        snapshot.full -> "Baterai penuh"
+        snapshot.charging -> "Sedang mengisi"
+        else -> "Tidak sedang mengisi"
+    }
+    val estimatedPower = snapshot.estimatedBatteryPowerW?.let {
+        String.format(Locale.getDefault(), "%.2f W", it)
+    } ?: "Tidak tersedia"
+    val current = snapshot.currentMilliAmp?.let {
+        String.format(Locale.getDefault(), "%.0f mA", it)
+    } ?: "Tidak tersedia"
+    val voltage = snapshot.batteryVoltageV?.let {
+        String.format(Locale.getDefault(), "%.2f V", it)
+    } ?: "Tidak tersedia"
+    val temperature = snapshot.temperatureC?.let {
+        String.format(Locale.getDefault(), "%.1f °C", it)
+    } ?: "Tidak tersedia"
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0A1422)) {
+            Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.size(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("UNIVERSAL FAST CHARGING", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Monitor lokal • Non-Root", color = Color(0xFF9BAEC3), fontSize = 11.sp)
+                    }
+                    TextButton(onClick = onClose) { Text("Tutup") }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text(chargingLabel.uppercase(Locale.ROOT), color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text("${snapshot.percent}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.size(12.dp))
+                            Text(snapshot.powerSource, color = Color(0xFFB8C7D6), fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+                        }
+                        LinearProgressIndicator(
+                            progress = { snapshot.percent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF70C7A0),
+                            trackColor = Color(0xFF34485B)
+                        )
+                        Text(snapshot.modelName, color = Color(0xFFB8C7D6), fontSize = 12.sp)
+                    }
+                }
+
+                Text("PEMANTAUAN BATERAI", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    ChargingMetricCard("Estimasi daya baterai", estimatedPower, Icons.Default.Speed, Modifier.weight(1f))
+                    ChargingMetricCard("Arus baterai", current, Icons.Default.Bolt, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    ChargingMetricCard("Tegangan baterai", voltage, Icons.Default.Cable, Modifier.weight(1f))
+                    ChargingMetricCard("Suhu baterai", temperature, Icons.Default.Thermostat, Modifier.weight(1f))
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("KEMAMPUAN PERANGKAT", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            snapshot.ratedMaximumW?.let { "Profil spesifikasi yang dikenali: maksimum hingga ${it} W." }
+                                ?: "Profil daya maksimum model ini belum tersedia di database lokal.",
+                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Angka maksimum adalah spesifikasi perangkat, bukan daya yang sedang diterima.",
+                            color = Color(0xFF9BAEC3), fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Cable, contentDescription = null, tint = Color(0xFFF0C878))
+                            Spacer(Modifier.size(7.dp))
+                            Text("ANALISIS KOMPATIBILITAS", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            if (!compatibilityChecked) "Jalankan pemeriksaan untuk melihat batas pembacaan dan rekomendasi perangkat ini."
+                            else "Android tidak menyediakan identitas protokol proprietary charger melalui API baterai standar. Kecocokan SUPERVOOC, PD/PPS, atau protokol Infinix tidak dapat dipastikan hanya dari aplikasi.",
+                            color = Color(0xFFB8C7D6), fontSize = 11.sp
+                        )
+                        if (compatibilityChecked) {
+                            Text(
+                                "Untuk mengukur daya pada port USB dan mengidentifikasi protokol, gunakan USB power meter yang mendukung protokol terkait. Jangan menyimpulkan watt charger dari estimasi daya baterai.",
+                                color = Color(0xFFF0C878), fontSize = 11.sp
+                            )
+                        }
+                        Button(
+                            onClick = { snapshot = readChargingSnapshot(context); compatibilityChecked = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24513F))
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.size(7.dp))
+                            Text(if (compatibilityChecked) "Periksa Ulang" else "Pindai Kompatibilitas")
+                        }
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF202D3A)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("INTEGRASI ALAT UKUR USB", color = Color(0xFFF0C878), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tahap integrasi eksternal disiapkan. Pembacaan protokol dan daya port USB memerlukan meter USB-C/USB-A yang kompatibel; belum dapat dilakukan langsung oleh aplikasi Non-Root.",
+                            color = Color(0xFFB8C7D6), fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Catatan: arus dan watt di layar adalah pembacaan/estimasi sisi baterai, bukan keluaran adaptor. Aplikasi tidak mengubah tegangan, arus, atau batas keselamatan pengisian.",
+                    color = Color(0xFF8195A9), fontSize = 10.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChargingMetricCard(
+    label: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+        shape = RoundedCornerShape(15.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = Color(0xFF8ED9BD), modifier = Modifier.size(19.dp))
+            Text(label, color = Color(0xFF9BAEC3), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
