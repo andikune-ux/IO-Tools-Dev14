@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -184,7 +186,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     ) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF0A1422)) {
             Column(
-                Modifier.fillMaxSize().padding(16.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -292,7 +294,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     "Catatan: arus dan watt di layar adalah pembacaan/estimasi sisi baterai, bukan keluaran adaptor. Aplikasi tidak mengubah tegangan, arus, atau batas keselamatan pengisian.",
                     color = Color(0xFF8195A9), fontSize = 10.sp
