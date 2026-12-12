@@ -30,6 +30,15 @@ internal object UpdateChecker {
         .build()
 
     fun check(currentVersion: String): UpdateCheckResult {
+        val apiFailure = runCatching { checkReleaseApi(currentVersion) }.exceptionOrNull()
+        if (apiFailure == null) return checkReleaseApi(currentVersion)
+        val fallback = runCatching { checkReleasePage(currentVersion) }.getOrNull()
+        if (fallback != null) return fallback
+        val reason = apiFailure.message?.takeIf { it.isNotBlank() } ?: "koneksi API gagal"
+        error("Pemeriksaan GitHub API gagal ($reason) dan sumber cadangan GitHub tidak dapat dibaca. Coba lagi beberapa saat.")
+    }
+
+    private fun checkReleaseApi(currentVersion: String): UpdateCheckResult {
         val request = Request.Builder()
             .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
@@ -41,20 +50,17 @@ internal object UpdateChecker {
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("GitHub merespons HTTP ${response.code}.")
+            if (!response.isSuccessful) error("GitHub API HTTP ${response.code}")
             val body = response.body?.string()?.takeIf { it.length <= 5_000_000 }
                 ?: error("Respons update kosong atau terlalu besar.")
             val releases = JSONArray(body)
             val release = selectLatestPublishedRelease(releases)
                 ?: error("Belum ada rilis aplikasi yang dipublikasikan di GitHub.")
-
             val tag = release.optString("tag_name").trim()
             val latest = tag.removePrefix("v").removePrefix("V")
             if (parseVersion(latest) == null) error("Versi rilis GitHub tidak valid.")
-
             val releaseUrl = release.optString("html_url")
             if (!isTrustedReleasePage(releaseUrl)) error("Tautan halaman rilis tidak tepercaya.")
-
             val available = compareVersions(latest, currentVersion) > 0
             val apkUrl = if (available) {
                 val assets = release.optJSONArray("assets")
@@ -63,32 +69,64 @@ internal object UpdateChecker {
                     .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
                 if (apks.size != 1) error("Rilis terbaru tidak memiliki tepat satu file APK.")
                 apks.single().optString("browser_download_url")
-                    .takeIf(::isTrustedApkUrl)
-                    ?: error("Tautan APK tidak tepercaya.")
+                    .takeIf(::isTrustedApkUrl) ?: error("Tautan APK tidak tepercaya.")
             } else null
-
             val bodyText = release.optString("body").trim()
-            val publishedTags = (0 until releases.length())
-                .mapNotNull { releases.optJSONObject(it) }
+            val publishedTags = (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }
                 .filterNot { it.optBoolean("draft", true) }
                 .map { it.optString("tag_name").trim() }
                 .filter { it != tag && parseVersion(it.removePrefix("v").removePrefix("V")) != null }
             val previousTag = publishedTags.maxWithOrNull { first, second ->
-                compareVersions(
-                    first.removePrefix("v").removePrefix("V"),
-                    second.removePrefix("v").removePrefix("V")
-                )
+                compareVersions(first.removePrefix("v").removePrefix("V"), second.removePrefix("v").removePrefix("V"))
             }
             val commitDetails = extractSection(bodyText, "Rincian Commit", "Informasi Rilis")
                 .ifBlank { fetchCommitDetails(previousTag, tag) }
             val releaseNotes = extractSection(bodyText, "Deskripsi Pembaruan", "Rincian Commit")
-                .ifBlank {
-                    commitDetails.ifBlank {
-                        "Pembaruan versi $latest tersedia. Catatan rilis dan riwayat commit belum dapat diambil dari GitHub."
-                    }
-                }
+                .ifBlank { commitDetails.ifBlank { "Pembaruan versi $latest tersedia. Catatan rilis belum tersedia." } }
             return UpdateCheckResult(currentVersion, latest, available, releaseUrl, apkUrl, releaseNotes, commitDetails)
         }
+    }
+
+    private fun checkReleasePage(currentVersion: String): UpdateCheckResult? {
+        val request = Request.Builder()
+            .url("https://github.com/andikune-ux/IO-Tools-Dev14/releases/latest")
+            .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+            .header("Accept", "text/html")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val finalUrl = response.request.url.toString()
+            if (!isTrustedReleasePage(finalUrl)) return null
+            val html = response.body?.string()?.takeIf { it.length in 1..5_000_000 } ?: return null
+            return parseReleasePage(html, finalUrl, currentVersion)
+        }
+    }
+
+    internal fun parseReleasePage(html: String, finalUrl: String, currentVersion: String): UpdateCheckResult? {
+        if (!isTrustedReleasePage(finalUrl)) return null
+        val tag = finalUrl.substringAfter(RELEASE_PAGE_PATH_PREFIX).substringBefore('?').substringBefore('#')
+        val latest = tag.removePrefix("v").removePrefix("V")
+        if (parseVersion(latest) == null) return null
+        val available = compareVersions(latest, currentVersion) > 0
+        val apkUrl = if (available) {
+            val matches = Regex("""href=["']([^"']*/repos?/andikune-ux/IO-Tools-Dev14/releases/download/[^"']+?\.apk(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .mapNotNull { match ->
+                    val raw = match.groupValues[1].replace("&amp;", "&")
+                    val resolved = runCatching { java.net.URL(java.net.URL(finalUrl), raw).toString() }.getOrNull()
+                    resolved?.takeIf(::isTrustedApkUrl)
+                }.distinct().toList()
+            if (matches.size != 1) return null
+            matches.single()
+        } else null
+        val description = Regex("""<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1)?.replace("&quot;", "\"")?.replace("&amp;", "&")?.take(1000).orEmpty()
+        val notes = description.ifBlank { "Pembaruan versi $latest tersedia. Catatan rilis dapat dilihat di halaman GitHub." }
+        return UpdateCheckResult(
+            currentVersion, latest, available, finalUrl, apkUrl, notes,
+            "Detail commit tidak tersedia melalui sumber cadangan GitHub."
+        )
     }
 
     internal data class PublishedReleaseVersion(val tagName: String, val draft: Boolean, val prerelease: Boolean = false)
