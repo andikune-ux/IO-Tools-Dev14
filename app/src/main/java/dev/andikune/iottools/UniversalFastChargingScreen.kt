@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,6 +157,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf(readChargingSnapshot(context)) }
     var compatibilityChecked by remember { mutableStateOf(false) }
+    var phoneLimitInput by remember { mutableStateOf(snapshot.ratedMaximumW?.toString().orEmpty()) }
+    var chargerLimitInput by remember { mutableStateOf("") }
+    var bypassResult by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -234,6 +240,63 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
                     shape = RoundedCornerShape(16.dp)
                 ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("BYPASS CHARGER BEDA MEREK", color = Color(0xFFF0C878), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Masukkan batas maksimum pengisian HP dan daya maksimum adaptor dari spesifikasi resminya. Berlaku untuk semua merek; nilai yang tidak dikenali tidak akan ditebak.",
+                            color = Color(0xFFB8C7D6), fontSize = 11.sp
+                        )
+                        OutlinedTextField(
+                            value = phoneLimitInput,
+                            onValueChange = { phoneLimitInput = it.filter(Char::isDigit).take(3) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Batas maksimum HP (W)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                        OutlinedTextField(
+                            value = chargerLimitInput,
+                            onValueChange = { chargerLimitInput = it.filter(Char::isDigit).take(3) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Daya maksimum adaptor (W)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                        Button(
+                            onClick = {
+                                snapshot = readChargingSnapshot(context)
+                                val phoneLimit = phoneLimitInput.toIntOrNull()?.takeIf { it in 1..300 }
+                                val chargerLimit = chargerLimitInput.toIntOrNull()?.takeIf { it in 1..500 }
+                                bypassResult = when {
+                                    !snapshot.charging && !snapshot.full ->
+                                        "Sambungkan charger yang ingin diperiksa, lalu tekan BYPASS lagi."
+                                    phoneLimit == null ->
+                                        "Batas daya HP belum valid. Masukkan angka sesuai spesifikasi resmi perangkat."
+                                    chargerLimit == null ->
+                                        "Daya adaptor belum diisi. Masukkan angka pada label atau spesifikasi resmi charger."
+                                    else -> {
+                                        val theoreticalLimit = minOf(phoneLimit, chargerLimit)
+                                        "Batas teoritis bersama: hingga ${theoreticalLimit} W sebelum memperhitungkan protokol, kabel, suhu, dan kondisi baterai. HP tetap menegosiasikan daya melalui pengendali pengisian bawaannya; aplikasi tidak memaksa kontrak daya."
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24513F))
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.size(7.dp))
+                            Text("BYPASS CHARGER")
+                        }
+                        bypassResult?.let {
+                            Text(it, color = Color(0xFFF0C878), fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("KEMAMPUAN PERANGKAT", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(
@@ -242,7 +305,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
                         )
                         Text(
-                            "Angka maksimum adalah spesifikasi perangkat, bukan daya yang sedang diterima.",
+                            "Angka maksimum adalah spesifikasi perangkat, bukan daya yang sedang diterima. Untuk model yang belum dikenali, isi batas resmi HP pada panel BYPASS.",
                             color = Color(0xFF9BAEC3), fontSize = 11.sp
                         )
                     }
