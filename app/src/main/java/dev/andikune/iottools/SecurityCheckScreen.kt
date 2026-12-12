@@ -130,6 +130,7 @@ fun SecurityCheckScreen(onClose: () -> Unit) {
     var result by remember { mutableStateOf<SecurityScanResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<SecurityFinding?>(null) }
+    var selectedCategory by remember { mutableStateOf("Sedang") }
     fun startScan() {
         if (scanning) return
         scanning = true
@@ -140,7 +141,11 @@ fun SecurityCheckScreen(onClose: () -> Unit) {
             finally { scanning = false }
         }
     }
-
+    val findings = result?.findings.orEmpty()
+    val dangerous = findings.filter { it.severity == "Berbahaya" }
+    val medium = findings.filter { it.severity == "Sedang" }
+    val selected = when (selectedCategory) { "Berbahaya" -> dangerous; "Sedang" -> medium; else -> emptyList() }
+    val safeCount = if (result != null && dangerous.isEmpty() && medium.isEmpty()) 1 else 0
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF0A1422)) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -156,96 +161,85 @@ fun SecurityCheckScreen(onClose: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        val headline = when {
-                            scanning -> "Sedang memeriksa perangkat…"
-                            result == null -> "Periksa kondisi keamanan perangkat"
-                            result!!.highCount > 0 -> result!!.highCount.toString() + " temuan berprioritas tinggi"
-                            result!!.reviewCount > 0 -> result!!.reviewCount.toString() + " item perlu ditinjau"
-                            else -> "Tidak ada indikator mencolok yang ditemukan"
-                        }
-                        Text(headline, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(when { scanning -> "Sedang memindai perangkat…"; result == null -> "Periksa keamanan perangkat"; dangerous.isNotEmpty() -> dangerous.size.toString() + " temuan berbahaya"; medium.isNotEmpty() -> medium.size.toString() + " temuan perlu ditinjau"; else -> "Tidak ditemukan indikator ancaman" }, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF8ED9BD))
-                        Button(onClick = { startScan() }, enabled = !scanning, modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24513F))) {
-                            if (scanning) CircularProgressIndicator(Modifier.size(17.dp), color = Color.White, strokeWidth = 2.dp)
-                            else Icon(Icons.Default.Security, null, modifier = Modifier.size(17.dp))
+                        Button(onClick = { startScan() }, enabled = !scanning, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24513F))) {
+                            if (scanning) CircularProgressIndicator(Modifier.size(17.dp), color = Color.White, strokeWidth = 2.dp) else Icon(Icons.Default.Security, null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(7.dp))
-                            Text(if (result == null) "Mulai pemindaian" else "Pindai ulang")
+                            Text(if (result == null) "Pindai Manual" else "Pindai Ulang")
                         }
-                        result?.let { Text(it.appCount.toString() + " aplikasi • " + it.fileCount + " file diperiksa", color = Color(0xFF9BAEC3), fontSize = 10.sp) }
+                        result?.let { Text(it.appCount.toString() + " aplikasi diperiksa • " + it.fileCount + " file diperiksa", color = Color(0xFF9BAEC3), fontSize = 10.sp) }
                     }
                 }
                 error?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)) }
                 if (result == null) {
-                    Text("Pemindaian offline memakai indikator lokal dan izin Android. Ini bukan antivirus berbasis signature atau reputasi cloud.",
-                        color = Color(0xFF9BAEC3), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text("Tekan Pindai Manual untuk memulai pemeriksaan. Pemindaian offline menggunakan indikator lokal, bukan verifikasi antivirus berbasis signature atau reputasi cloud.", color = Color(0xFF9BAEC3), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
                 } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp)) {
-                        item {
-                            Text("RINGKASAN SISTEM", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            result!!.notes.forEach { Text("• " + it, color = Color(0xFFB9C9D8), fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) }
-                            if (!result!!.fileAccess) Text("Pemindaian file dilewati: akses penyimpanan luas belum tersedia.",
-                                color = Color(0xFFFFD18A), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-                            Text("TEMUAN PEMINDAIAN", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                        }
-                        if (result!!.findings.isEmpty()) item { Text("Belum ada temuan dari pemeriksaan lokal ini.", color = Color(0xFFB9C9D8), fontSize = 12.sp) }
-                        items(result!!.findings) { finding ->
-                            SecurityFindingCard(finding,
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                        if (dangerous.isNotEmpty()) {
+                            item { Text("ANCAMAN — TINDAK LANJUT", color = Color(0xFFFF8A80), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            items(dangerous) { finding -> SecurityFindingCard(finding,
                                 onUninstall = { pkg -> runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
                                 onDetails = { pkg -> runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                                onDelete = { pendingDelete = finding })
+                                onDelete = { pendingDelete = finding }) }
                         }
+                        item {
+                            Text("KATEGORI KEAMANAN", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Berbahaya", "Sedang", "Aman").forEach { category ->
+                                    val count = when (category) { "Berbahaya" -> dangerous.size; "Sedang" -> medium.size; else -> safeCount }
+                                    val tint = when (category) { "Berbahaya" -> Color(0xFFFF8A80); "Sedang" -> Color(0xFFFFD18A); else -> Color(0xFF8ED9BD) }
+                                    val active = selectedCategory == category
+                                    Surface(onClick = { selectedCategory = category }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = if (active) tint.copy(alpha = 0.20f) else Color(0xFF14283A), border = androidx.compose.foundation.BorderStroke(1.dp, if (active) tint else Color(0xFF29435A))) {
+                                        Column(Modifier.padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(category, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text(count.toString(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (selectedCategory == "Aman") {
+                            item { Text(if (safeCount > 0) "Tidak ditemukan indikator ancaman dalam pemeriksaan ini." else "Tidak ada item yang perlu ditampilkan pada kategori Aman.", color = Color(0xFFB9C9D8), fontSize = 12.sp) }
+                        } else if (selected.isEmpty()) {
+                            item { Text(if (selectedCategory == "Berbahaya") "Tidak ada temuan berbahaya yang terverifikasi." else "Tidak ada temuan sedang.", color = Color(0xFFB9C9D8), fontSize = 12.sp) }
+                        } else {
+                            items(selected) { finding -> SecurityFindingCard(finding,
+                                onUninstall = { pkg -> runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                                onDetails = { pkg -> runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                                onDelete = { pendingDelete = finding }) }
+                        }
+                        item { Text("CATATAN PEMINDAIAN", color = Color(0xFF8ED9BD), fontSize = 10.sp, fontWeight = FontWeight.Bold); result!!.notes.forEach { Text("• " + it, color = Color(0xFFB9C9D8), fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp)) } }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53))) {
-                        Icon(Icons.Default.Settings, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Keamanan", fontSize = 11.sp)
-                    }
-                    Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53))) { Text("Aksesibilitas", fontSize = 11.sp) }
+                    Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53))) { Text("Keamanan", fontSize = 11.sp) }
+                    Button(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF213B53))) { Text("Aksesibilitas", fontSize = 11.sp) }
                 }
             }
         }
     }
-    pendingDelete?.let { finding ->
-        AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Hapus file?") },
-            text = { Text("Hapus " + finding.title + " dari penyimpanan? Tindakan ini tidak dapat dibatalkan.") },
-            confirmButton = { TextButton(onClick = {
-                val deleted = finding.filePath?.let { runCatching { File(it).delete() }.getOrDefault(false) } == true
-                pendingDelete = null
-                if (deleted) startScan() else error = "File tidak dapat dihapus. Periksa izin penyimpanan."
-            }) { Text("Hapus") } },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } })
-    }
+    pendingDelete?.let { finding -> AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Hapus file?") }, text = { Text("Hapus " + finding.title + " dari penyimpanan? Tindakan ini tidak dapat dibatalkan.") }, confirmButton = { TextButton(onClick = {
+        val deleted = finding.filePath?.let { runCatching { File(it).delete() }.getOrDefault(false) } == true
+        pendingDelete = null
+        if (deleted) startScan() else error = "File tidak dapat dihapus. Periksa izin penyimpanan."
+    }) { Text("Hapus") } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } }) }
 }
 
 @Composable
-private fun SecurityFindingCard(
-    finding: SecurityFinding, onUninstall: (String) -> Unit, onDetails: (String) -> Unit, onDelete: () -> Unit
-) {
-    val tint = if (finding.severity == "Tinggi") Color(0xFFFF8A80) else Color(0xFFFFD18A)
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF29435A), RoundedCornerShape(14.dp))) {
+private fun SecurityFindingCard(finding: SecurityFinding, onUninstall: (String) -> Unit, onDetails: (String) -> Unit, onDelete: () -> Unit) {
+    val tint = if (finding.severity == "Berbahaya") Color(0xFFFF8A80) else Color(0xFFFFD18A)
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF29435A), RoundedCornerShape(14.dp))) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (finding.severity == "Tinggi") Icons.Default.Warning else Icons.Default.Apps, null, tint = tint, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(7.dp))
-                Text(finding.category.uppercase(Locale.ROOT), color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text(finding.severity, color = tint, fontSize = 9.sp)
+                Icon(if (finding.severity == "Berbahaya") Icons.Default.Warning else Icons.Default.Apps, null, tint = tint, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp)); Text(finding.category.uppercase(Locale.ROOT), color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Text(finding.severity, color = tint, fontSize = 9.sp)
             }
             Text(finding.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(finding.detail, color = Color(0xFFB9C9D8), fontSize = 11.sp)
             Row {
-                finding.packageName?.let { pkg ->
-                    TextButton(onClick = { onUninstall(pkg) }) { Icon(Icons.Default.Delete, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Uninstall", fontSize = 10.sp) }
-                    TextButton(onClick = { onDetails(pkg) }) { Text("Detail aplikasi", fontSize = 10.sp) }
-                }
-                if (finding.filePath != null) TextButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Hapus file", fontSize = 10.sp)
-                }
+                finding.packageName?.let { pkg -> TextButton(onClick = { onUninstall(pkg) }) { Icon(Icons.Default.Delete, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Uninstall", fontSize = 10.sp) }; TextButton(onClick = { onDetails(pkg) }) { Text("Detail aplikasi", fontSize = 10.sp) } }
+                if (finding.filePath != null) TextButton(onClick = onDelete) { Icon(Icons.Default.Delete, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Hapus file", fontSize = 10.sp) }
             }
         }
     }
