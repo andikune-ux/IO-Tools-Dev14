@@ -36,3 +36,44 @@ class UpdateCheckerTest {
         assertNull(UpdateChecker.selectLatestPublishedVersion(releases))
     }
 }
+
+
+    @Test
+    fun fallbackReleasePageFindsLatestVersionAndTrustedApkWhenApiIsUnavailable() {
+        val html = """<a href="/andikune-ux/IO-Tools-Dev14/releases/download/v1.4.0-962/iD-Tools-Dev14-Release.apk">APK</a>"""
+        val result = UpdateChecker.parseReleasePage(
+            html,
+            "https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/v1.4.0-962",
+            "1.4.0-960"
+        )
+        assertEquals("1.4.0-962", result?.latestVersion)
+        assertEquals(true, result?.updateAvailable)
+        assertEquals(
+            "https://github.com/andikune-ux/IO-Tools-Dev14/releases/download/v1.4.0-962/iD-Tools-Dev14-Release.apk",
+            result?.apkDownloadUrl
+        )
+    }
+
+    @Test
+    fun fallbackReleasePageRejectsUntrustedApkLinks() {
+        val html = """<a href="https://example.com/file.apk">APK</a>"""
+        assertNull(
+            UpdateChecker.parseReleasePage(
+                html,
+                "https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/v1.4.0-962",
+                "1.4.0-960"
+            )
+        )
+    }
+
+    @Test
+    fun fallbackReleasePageDoesNotOfferApkWhenAlreadyCurrent() {
+        val html = """<a href="/andikune-ux/IO-Tools-Dev14/releases/download/v1.4.0-962/app.apk">APK</a>"""
+        val result = UpdateChecker.parseReleasePage(
+            html,
+            "https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/v1.4.0-962",
+            "1.4.0-962"
+        )
+        assertEquals(false, result?.updateAvailable)
+        assertNull(result?.apkDownloadUrl)
+    }
