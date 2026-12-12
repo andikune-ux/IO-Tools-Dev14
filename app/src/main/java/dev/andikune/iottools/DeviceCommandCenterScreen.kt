@@ -1031,15 +1031,27 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
         } == true
         AlertDialog(
             onDismissRequest = { if (!updateDownloadState.isDownloading) showUpdateDialog = false },
-            title = { Text(if (updateCheckError != null || updateDownloadState.errorMessage != null) "Update iD-Tools" else if (result?.updateAvailable == true) "Update tersedia" else "Aplikasi sudah terbaru") },
+            title = {
+                Text(
+                    when {
+                        updateDownloadState.errorMessage != null -> "Unduhan gagal"
+                        updateCheckError != null -> "Pemeriksaan gagal"
+                        result?.updateAvailable == true -> "Update tersedia"
+                        result != null -> "Aplikasi sudah terbaru"
+                        else -> "Cek update"
+                    }
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(when {
                         updateDownloadState.errorMessage != null -> updateDownloadState.errorMessage!!
                         updateCheckError != null -> updateCheckError!!
-                        result?.updateAvailable == true -> "Versi terpasang: ${result.currentVersion}\nVersi terbaru: ${result.latestVersion}"
-                        result != null -> "Versi terpasang: ${result.currentVersion}\nVersi terbaru: ${result.latestVersion}"
-                        else -> "Belum ada informasi versi."
+                        result?.updateAvailable == true ->
+                            "Versi terpasang: ${result.currentVersion}\nVersi GitHub terbaru: ${result.latestVersion}\n\nPembaruan tersedia untuk diunduh."
+                        result != null ->
+                            "Versi terpasang: ${result.currentVersion}\nVersi GitHub terbaru: ${result.latestVersion}\n\nTidak ada pembaruan. Aplikasi ini sudah versi paling baru."
+                        else -> "Hasil pemeriksaan belum tersedia. Silakan cek kembali."
                     })
                     if (result?.updateAvailable == true) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

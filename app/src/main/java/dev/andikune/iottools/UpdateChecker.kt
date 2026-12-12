@@ -100,7 +100,16 @@ internal object UpdateChecker {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             val xml = response.body?.string()?.takeIf { it.length in 1..2_000_000 } ?: return null
-            return parseReleaseAtom(xml, currentVersion)
+            val atomResult = parseReleaseAtom(xml, currentVersion) ?: return null
+            if (!atomResult.updateAvailable) return atomResult
+            // Atom confirms the release tag, but never invent an APK URL:
+            // verify the actual asset link on that exact GitHub release page.
+            val verified = checkReleaseTagPage(atomResult.latestVersion, currentVersion) ?: return null
+            if (!verified.updateAvailable || verified.apkDownloadUrl.isNullOrBlank()) return null
+            return verified.copy(
+                releaseNotes = atomResult.releaseNotes.ifBlank { verified.releaseNotes },
+                commitDetails = "Versi ditemukan melalui GitHub Releases Atom Feed; tautan APK diverifikasi dari halaman rilis."
+            )
         }
     }
 
@@ -142,6 +151,24 @@ internal object UpdateChecker {
             currentVersion, latest.second, available, releaseUrl, apkUrl, notes,
             "Feed rilis GitHub digunakan sebagai sumber cadangan. Detail commit lengkap tidak tersedia melalui feed."
         )
+    }
+
+    private fun checkReleaseTagPage(version: String, currentVersion: String): UpdateCheckResult? {
+        val tag = if (version.startsWith("v", true)) version else "v$version"
+        val url = "https://github.com/andikune-ux/IO-Tools-Dev14/releases/tag/$tag"
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
+            .header("Accept", "text/html")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val finalUrl = response.request.url.toString()
+            if (!isTrustedReleasePage(finalUrl)) return null
+            val html = response.body?.string()?.takeIf { it.length in 1..5_000_000 } ?: return null
+            return parseReleasePage(html, finalUrl, currentVersion)
+        }
     }
 
     private fun checkReleasePage(currentVersion: String): UpdateCheckResult? {
