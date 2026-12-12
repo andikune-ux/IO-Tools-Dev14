@@ -111,7 +111,7 @@ internal object UpdateChecker {
         if (parseVersion(latest) == null) return null
         val available = compareVersions(latest, currentVersion) > 0
         val apkUrl = if (available) {
-            val matches = Regex("""href=["']([^"']*/repos?/andikune-ux/IO-Tools-Dev14/releases/download/[^"']+?\.apk(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
+            val matches = Regex("""href=["']([^"']*/andikune-ux/IO-Tools-Dev14/releases/download/[^"']+?\.apk(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
                 .findAll(html)
                 .mapNotNull { match ->
                     val raw = match.groupValues[1].replace("&amp;", "&")
