@@ -1,5 +1,6 @@
 package dev.andikune.iottools
 
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -32,6 +33,10 @@ internal object UpdateChecker {
         val request = Request.Builder()
             .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("Cache-Control", "no-cache, no-store, max-age=0")
+            .header("Pragma", "no-cache")
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("User-Agent", "iD-Tools-Dev14-UpdateChecker")
             .build()
 
@@ -86,11 +91,11 @@ internal object UpdateChecker {
         }
     }
 
-    internal data class PublishedReleaseVersion(val tagName: String, val draft: Boolean)
+    internal data class PublishedReleaseVersion(val tagName: String, val draft: Boolean, val prerelease: Boolean = false)
 
     internal fun selectLatestPublishedVersion(releases: List<PublishedReleaseVersion>): String? =
         releases.asSequence()
-            .filterNot { it.draft }
+            .filterNot { it.draft || it.prerelease }
             .filter { parseVersion(it.tagName.removePrefix("v").removePrefix("V")) != null }
             .maxWithOrNull { first, second ->
                 compareVersions(
@@ -105,7 +110,11 @@ internal object UpdateChecker {
             .mapNotNull { releases.optJSONObject(it) }
         val latestTag = selectLatestPublishedVersion(
             candidates.map {
-                PublishedReleaseVersion(it.optString("tag_name"), it.optBoolean("draft", true))
+                PublishedReleaseVersion(
+                    tagName = it.optString("tag_name"),
+                    draft = it.optBoolean("draft", true),
+                    prerelease = it.optBoolean("prerelease", false)
+                )
             }
         ) ?: return null
         return candidates.firstOrNull { it.optString("tag_name") == latestTag }
