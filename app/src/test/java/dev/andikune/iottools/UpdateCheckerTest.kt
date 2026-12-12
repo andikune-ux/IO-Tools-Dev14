@@ -18,6 +18,7 @@ class UpdateCheckerTest {
             UpdateChecker.PublishedReleaseVersion("v1.4.0-681", draft = false),
             UpdateChecker.PublishedReleaseVersion("v1.4.0-683", draft = false),
             UpdateChecker.PublishedReleaseVersion("v1.4.0-999", draft = true),
+            UpdateChecker.PublishedReleaseVersion("v1.5.0-1000", draft = false, prerelease = true),
             UpdateChecker.PublishedReleaseVersion("notes-only", draft = false),
             UpdateChecker.PublishedReleaseVersion("v1.4.0-682", draft = false)
         )
