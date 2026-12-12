@@ -30,8 +30,9 @@ internal object UpdateChecker {
         .build()
 
     fun check(currentVersion: String): UpdateCheckResult {
-        val apiFailure = runCatching { checkReleaseApi(currentVersion) }.exceptionOrNull()
-        if (apiFailure == null) return checkReleaseApi(currentVersion)
+        val apiAttempt = runCatching { checkReleaseApi(currentVersion) }
+        apiAttempt.getOrNull()?.let { return it }
+        val apiFailure = apiAttempt.exceptionOrNull()
         val fallback = runCatching { checkReleasePage(currentVersion) }.getOrNull()
         if (fallback != null) return fallback
         val reason = apiFailure.message?.takeIf { it.isNotBlank() } ?: "koneksi API gagal"
