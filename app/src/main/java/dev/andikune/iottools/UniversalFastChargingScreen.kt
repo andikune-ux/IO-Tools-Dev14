@@ -59,7 +59,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import java.util.Locale
-import kotlin.math.abs
 
 private data class ChargingSnapshot(
     val percent: Int,
@@ -89,11 +88,11 @@ private fun readChargingSnapshot(context: Context): ChargingSnapshot {
     val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     val currentUa = runCatching {
         batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-    }.getOrNull()?.takeIf { it != Long.MIN_VALUE && it != 0L }?.let { abs(it).toFloat() }
-    val currentMa = currentUa?.div(1000f)
-    val voltageV = voltageMv.takeIf { it > 0 }?.div(1000f)
-    val batteryPowerW = if (currentUa != null && voltageMv > 0 && charging) {
-        currentUa * voltageMv / 1_000_000_000f
+    }.getOrNull()
+    val currentMa = currentUa?.let { validatedChargingCurrentMilliAmp(it, charging) }
+    val voltageV = voltageMv.takeIf { it in 2500..5000 }?.div(1000f)
+    val batteryPowerW = if (currentMa != null && voltageV != null && charging) {
+        (currentMa * voltageV / 1000f).takeIf { it in 0.01f..30f }
     } else null
 
     val modelIdentity = listOf(Build.MODEL, Build.DEVICE, Build.PRODUCT).joinToString(" ").uppercase(Locale.ROOT)
@@ -167,6 +166,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var afterRatePerHour by remember { mutableStateOf<Float?>(null) }
     var lastRateSampleAt by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     var lastRateSamplePercent by remember { mutableStateOf(snapshot.percent) }
+    var completedSessionDurationMs by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -174,26 +174,28 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
             val now = SystemClock.elapsedRealtime()
             if (next.charging && sessionStartedAt == 0L) {
                 sessionStartedAt = now
+                completedSessionDurationMs = 0L
                 bypassPercent = null
                 beforeRatePerHour = null
                 afterRatePerHour = null
                 lastRateSampleAt = now
                 lastRateSamplePercent = next.percent
-            } else if (!next.charging && !next.full) {
-                sessionStartedAt = 0L
-                bypassPercent = null
-                beforeRatePerHour = null
-                afterRatePerHour = null
             }
-            if (next.charging && now - lastRateSampleAt >= 60_000L) {
-                val delta = next.percent - lastRateSamplePercent
-                val hours = (now - lastRateSampleAt) / 3_600_000f
-                if (delta > 0 && hours > 0f) {
-                    val rate = delta / hours
+            if (next.full && sessionStartedAt > 0L) {
+                completedSessionDurationMs = (now - sessionStartedAt).coerceAtLeast(0L)
+                sessionStartedAt = 0L
+            }
+            if (!next.charging && !next.full && sessionStartedAt > 0L) {
+                completedSessionDurationMs = (now - sessionStartedAt).coerceAtLeast(0L)
+                sessionStartedAt = 0L
+            }
+            if (next.charging && now - lastRateSampleAt >= 120_000L) {
+                val rate = calculateObservedChargeRate(lastRateSamplePercent, next.percent, lastRateSampleAt, now)
+                if (rate != null) {
                     if (bypassPercent == null) beforeRatePerHour = rate else afterRatePerHour = rate
+                    lastRateSampleAt = now
+                    lastRateSamplePercent = next.percent
                 }
-                lastRateSampleAt = now
-                lastRateSamplePercent = next.percent
             }
             snapshot = next
             delay(5000)
@@ -217,14 +219,14 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     val temperature = snapshot.temperatureC?.let {
         String.format(Locale.getDefault(), "%.1f °C", it)
     } ?: "Tidak tersedia"
-    val elapsedMs = if (sessionStartedAt > 0L && snapshot.charging) (SystemClock.elapsedRealtime() - sessionStartedAt).coerceAtLeast(0L) else 0L
+    val elapsedMs = if (sessionStartedAt > 0L && (snapshot.charging || snapshot.full)) (SystemClock.elapsedRealtime() - sessionStartedAt).coerceAtLeast(0L) else completedSessionDurationMs
     fun durationLabel(ms: Long): String {
         val totalMinutes = (ms / 60_000L).coerceAtLeast(0L)
         return String.format(Locale.getDefault(), "%02d jam %02d menit", totalMinutes / 60L, totalMinutes % 60L)
     }
     fun remainingLabel(rate: Float?): String {
-        if (rate == null || rate <= 0f || !snapshot.charging || snapshot.percent >= 100) return "Mengumpulkan data"
-        val minutes = (((100 - snapshot.percent) / rate) * 60f).toLong().coerceAtLeast(1L)
+        if (rate == null || rate <= 0f || (!snapshot.charging && !snapshot.full) || snapshot.percent >= 100) return "Mengumpulkan data"
+        val minutes = estimateRemainingChargeMinutes(snapshot.percent, rate) ?: return "Mengumpulkan data"
         return durationLabel(minutes * 60_000L)
     }
     val beforeSegment = (bypassPercent ?: snapshot.percent).coerceIn(0, snapshot.percent)
@@ -267,8 +269,13 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             if (remaining > 0) Box(Modifier.weight(remaining.toFloat()).fillMaxSize())
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Sebelum BYPASS ${beforeSegment}%", color = Color(0xFF75BDE5), fontSize = 10.sp)
-                            Text("Sesudah BYPASS ${afterSegment}%", color = Color(0xFF65D6A3), fontSize = 10.sp)
+                            Text(
+                                if (bypassPercent == null) "Progres pengisian ${snapshot.percent}%" else "Sebelum ${beforeSegment}%",
+                                color = Color(0xFF75BDE5), fontSize = 10.sp
+                            )
+                            if (bypassPercent != null) {
+                                Text("Sesudah ${afterSegment}%", color = Color(0xFF65D6A3), fontSize = 10.sp)
+                            }
                         }
                         Text("Target 100% • tersisa ${(100 - snapshot.percent).coerceAtLeast(0)}%", color = Color(0xFF9BAEC3), fontSize = 10.sp)
                         Text(snapshot.modelName, color = Color(0xFFB8C7D6), fontSize = 12.sp)
@@ -280,7 +287,12 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                         Text("DURASI & ESTIMASI PENGISIAN", color = Color(0xFF8ED9BD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Durasi sesi", color = Color(0xFF9BAEC3), fontSize = 11.sp)
-                            Text(if (sessionStartedAt > 0L) durationLabel(elapsedMs) else "Belum mengisi", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (sessionStartedAt > 0L || completedSessionDurationMs > 0L) durationLabel(elapsedMs)
+                                else if (snapshot.full) "Sudah penuh (durasi tidak tercatat)"
+                                else "Belum mengisi",
+                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                            )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Estimasi sebelum BYPASS", color = Color(0xFF75BDE5), fontSize = 11.sp)
