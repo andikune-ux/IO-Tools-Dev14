@@ -6,7 +6,11 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -167,7 +171,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var phoneLimitInput by remember { mutableStateOf(snapshot.ratedMaximumW?.toString().orEmpty()) }
     var chargerLimitInput by remember { mutableStateOf("") }
     var bypassResult by remember { mutableStateOf<String?>(null) }
-    var bypassAnimationState by remember { mutableStateOf("idle") } }
+    var bypassAnimationState by remember { mutableStateOf("idle") }
     var sessionStartedAt by remember { mutableStateOf(if (snapshot.charging) SystemClock.elapsedRealtime() else 0L) }
     var bypassPercent by remember { mutableStateOf<Int?>(null) }
     var beforeRatePerHour by remember { mutableStateOf<Float?>(null) }
@@ -246,6 +250,9 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     }
     val beforeSegment = (bypassPercent ?: snapshot.percent).coerceIn(0, snapshot.percent)
     val afterSegment = if (bypassPercent != null) (snapshot.percent - bypassPercent!!).coerceAtLeast(0) else 0
+    val animatedPercent by animateFloatAsState(snapshot.percent.toFloat(), tween(650), label = "battery-percent")
+    val animatedBefore by animateFloatAsState(beforeSegment.toFloat(), tween(700), label = "before-progress")
+    val animatedAfter by animateFloatAsState(afterSegment.toFloat(), tween(700), label = "after-progress")
 
     Dialog(
         onDismissRequest = onClose,
@@ -271,17 +278,19 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text(chargingLabel.uppercase(Locale.ROOT), color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        AnimatedContent(targetState = chargingLabel, label = "charging-status") { label ->
+                            Text(label.uppercase(Locale.ROOT), color = Color(0xFF9BAEC3), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text("${snapshot.percent}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            Text("${animatedPercent.toInt()}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.size(12.dp))
                             Text(snapshot.powerSource, color = Color(0xFFB8C7D6), fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
                         }
                         Row(Modifier.fillMaxWidth().height(10.dp).background(Color(0xFF34485B), RoundedCornerShape(50))) {
-                            if (beforeSegment > 0) Box(Modifier.weight(beforeSegment.toFloat()).fillMaxSize().background(Color(0xFF55A9D8)))
-                            if (afterSegment > 0) Box(Modifier.weight(afterSegment.toFloat()).fillMaxSize().background(Color(0xFF65D6A3)))
-                            val remaining = (100 - snapshot.percent).coerceAtLeast(0)
-                            if (remaining > 0) Box(Modifier.weight(remaining.toFloat()).fillMaxSize())
+                            if (animatedBefore > 0f) Box(Modifier.weight(animatedBefore.coerceAtLeast(0.01f)).fillMaxSize().background(Color(0xFF55A9D8)))
+                            if (animatedAfter > 0f) Box(Modifier.weight(animatedAfter.coerceAtLeast(0.01f)).fillMaxSize().background(Color(0xFF65D6A3)))
+                            val remaining = (100f - animatedBefore - animatedAfter).coerceAtLeast(0f)
+                            if (remaining > 0f) Box(Modifier.weight(remaining.coerceAtLeast(0.01f)).fillMaxSize())
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -524,7 +533,7 @@ private fun ChargingMetricCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.animateContentSize(animationSpec = tween(350)),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
         shape = RoundedCornerShape(15.dp)
     ) {
