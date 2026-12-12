@@ -380,6 +380,7 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     }
 
     suspend fun checkForUpdates(showResult: Boolean = true) {
+        if (isCheckingUpdate) return
         isCheckingUpdate = true
         updateCheckError = null
         updateCheckResult = null
@@ -463,7 +464,10 @@ fun DeviceCommandCenterScreen(onUpdateDialogVisibility: (Boolean) -> Unit = {}) 
     LaunchedEffect(Unit) { savedApks = loadSavedUpdateApks() }
     LaunchedEffect(updateDownloadState.result) { savedApks = loadSavedUpdateApks() }
     LaunchedEffect(Unit) {
-        if (System.currentTimeMillis() - updatePrefs.getLong("last_check_ms", 0L) >= 6 * 60 * 60 * 1000L) {
+        // Selalu periksa release saat dashboard dibuka, lalu ulangi selama aplikasi aktif.
+        checkForUpdates(showResult = false)
+        while (true) {
+            delay(30 * 60 * 1000L)
             checkForUpdates(showResult = false)
         }
     }
