@@ -153,9 +153,6 @@ fun UniversalFastChargingHomeCard(onClick: () -> Unit) {
             ) {
                 Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(24.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Fast Charge", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
             Button(
                 onClick = onClick,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF344B5E))
@@ -293,9 +290,6 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFF0C878), modifier = Modifier.size(26.dp))
                     Spacer(Modifier.size(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Fast Charge", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
                     TextButton(onClick = onClose) { Text("×", fontSize = 22.sp) }
                 }
 
