@@ -57,12 +57,9 @@ private fun scanSecurityLocally(context: Context): SecurityScanResult {
     val notes = mutableListOf<String>()
     val packages = runCatching { pm.getInstalledPackages(PackageManager.GET_PERMISSIONS) }.getOrDefault(emptyList())
     val sensitive = mapOf(
-        "android.permission.READ_SMS" to "SMS",
-        "android.permission.SEND_SMS" to "kirim SMS",
-        "android.permission.READ_CALL_LOG" to "riwayat panggilan",
-        "android.permission.READ_CONTACTS" to "kontak",
-        "android.permission.RECORD_AUDIO" to "mikrofon",
-        "android.permission.CAMERA" to "kamera",
+        "android.permission.READ_SMS" to "SMS", "android.permission.SEND_SMS" to "kirim SMS",
+        "android.permission.READ_CALL_LOG" to "riwayat panggilan", "android.permission.READ_CONTACTS" to "kontak",
+        "android.permission.RECORD_AUDIO" to "mikrofon", "android.permission.CAMERA" to "kamera",
         "android.permission.ACCESS_FINE_LOCATION" to "lokasi presisi",
         "android.permission.MANAGE_EXTERNAL_STORAGE" to "semua file",
         "android.permission.REQUEST_INSTALL_PACKAGES" to "instalasi APK",
@@ -72,77 +69,38 @@ private fun scanSecurityLocally(context: Context): SecurityScanResult {
         val app = info.applicationInfo ?: return@forEach
         val pkg = info.packageName
         if (pkg == context.packageName) return@forEach
-        val label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(pkg)
         val system = app.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-        if (!system && runCatching { pm.getLaunchIntentForPackage(pkg) == null }.getOrDefault(false)) {
-            findings += SecurityFinding("Aplikasi tersembunyi", label,
-                "Tidak memiliki ikon peluncur. Bisa juga merupakan plugin atau layanan pendukung.", "Perlu ditinjau", pkg)
-        }
-        val installer = runCatching {
-            if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName
-            else pm.getInstallerPackageName(pkg)
-        }.getOrNull()
-        if (!system && installer != "com.android.vending") {
-            findings += SecurityFinding("Sumber aplikasi", label,
-                "Pemasang: " + (installer ?: "tidak diketahui") +
-                    ". Bukan bukti malware; verifikasi asal APK dan penerbitnya.",
-                "Perlu ditinjau", pkg)
-        }
+        if (system) return@forEach
+        val installer = runCatching { if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName else pm.getInstallerPackageName(pkg) }.getOrNull()
         val permissions = info.requestedPermissions.orEmpty().mapNotNull { sensitive[it] }.distinct()
-        if (!system && permissions.size >= 4) {
-            findings += SecurityFinding("Izin sensitif", label,
-                "Meminta izin terkait " + permissions.take(5).joinToString(", ") +
-                    ". Cocokkan dengan fungsi aplikasi.", "Perlu ditinjau", pkg)
+        val risky = permissions.size >= 4 || (permissions.size >= 3 && permissions.any { it == "SMS" || it == "semua file" || it == "instalasi APK" })
+        if (installer != "com.android.vending" && risky) {
+            val label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(pkg)
+            findings += SecurityFinding("Izin aplikasi", label, "Sumber pemasang tidak terverifikasi dan meminta izin sensitif: " + permissions.joinToString(", ") + ". Perlu dicocokkan dengan fungsi aplikasi.", "Sedang", pkg)
         }
     }
-
-    val rootPaths = listOf(
-        "/system/bin/su", "/system/xbin/su", "/sbin/su", "/data/adb/magisk",
-        "/data/adb/modules", "/system/framework/XposedBridge.jar", "/system/app/Superuser.apk"
-    ).filter { File(it).exists() }
-    if (rootPaths.isNotEmpty()) findings += SecurityFinding(
-        "Root / modul sistem", "Indikator modifikasi sistem ditemukan",
-        rootPaths.joinToString(", "), "Perlu ditinjau"
-    ) else notes += "Tidak ditemukan indikator root/modul umum pada lokasi yang dapat diperiksa."
-    if (Build.TAGS?.contains("test-keys", ignoreCase = true) == true) {
-        findings += SecurityFinding("Integritas sistem", "Build memakai test-keys",
-            "Dapat menandakan firmware pengujian atau modifikasi; tidak otomatis berbahaya.", "Perlu ditinjau")
-    } else notes += "Build Android tidak melaporkan test-keys."
-
+    val modulePaths = listOf("/data/adb/modules", "/data/adb/magisk", "/system/framework/XposedBridge.jar").filter { File(it).exists() }
+    if (modulePaths.isNotEmpty()) findings += SecurityFinding("Modul / modifikasi sistem", "Indikator modul terdeteksi", "Modul tidak otomatis berbahaya. Periksa asal dan modul yang aktif: " + modulePaths.joinToString(", "), "Sedang")
+    if (Build.TAGS?.contains("test-keys", ignoreCase = true) == true) findings += SecurityFinding("Integritas sistem", "Firmware menggunakan test-keys", "Dapat menandakan firmware pengujian atau modifikasi; bukan bukti malware.", "Sedang")
     val canScanFiles = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
     var fileCount = 0
     if (canScanFiles) {
-        val roots = listOf(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        ).distinctBy { it.absolutePath }
-        val suspicious = listOf("payload", "keylogger", "stealer", "trojan", "backdoor")
+        val roots = listOf(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)).distinctBy { it.absolutePath }
+        val tokens = listOf("keylogger", "stealer", "trojan", "backdoor", "ransom")
         var visited = 0
-        roots.forEach { root ->
-            if (root.exists()) root.walkTopDown().forEach fileLoop@{ file ->
-                if (visited >= 2500) return@fileLoop
-                visited++
-                if (!file.isFile) return@fileLoop
-                fileCount++
-                val ext = file.extension.lowercase(Locale.ROOT)
-                if (ext in setOf("apk", "dex", "jar", "sh", "so")) {
-                    val nameRisk = suspicious.any { file.name.lowercase(Locale.ROOT).contains(it) }
-                    findings += SecurityFinding(
-                        "File yang perlu diperiksa", file.name,
-                        "Ekstensi ." + ext + " • " + (file.parentFile?.name ?: "penyimpanan") +
-                            if (nameRisk) " • pola nama mencurigakan" else " • belum tentu berbahaya",
-                        if (nameRisk) "Tinggi" else "Perlu ditinjau", filePath = file.absolutePath
-                    )
-                }
-            }
-        }
+        roots.forEach { root -> if (root.exists()) root.walkTopDown().forEach fileLoop@{ file ->
+            if (visited >= 2500) return@fileLoop
+            visited++
+            if (!file.isFile) return@fileLoop
+            fileCount++
+            val token = tokens.firstOrNull { file.name.lowercase(Locale.ROOT).contains(it) }
+            if (token != null) findings += SecurityFinding("File perlu diperiksa", file.name, "Nama file memuat pola mencurigakan: " + token + ". Nama bukan bukti malware; verifikasi sebelum menghapus.", "Sedang", filePath = file.absolutePath)
+        } }
     }
-    return SecurityScanResult(
-        findings.distinctBy { it.category + ":" + it.packageName + ":" + it.filePath + ":" + it.title },
-        packages.size, fileCount, notes, canScanFiles
-    )
+    if (!canScanFiles) notes += "Pemindaian file dilewati karena izin penyimpanan belum tersedia."
+    if (findings.isEmpty()) notes += "Tidak ditemukan indikator ancaman dari pemeriksaan lokal yang tersedia."
+    return SecurityScanResult(findings.distinctBy { it.category + ":" + it.packageName + ":" + it.filePath + ":" + it.title }, packages.size, fileCount, notes, canScanFiles)
 }
-
 @Composable
 fun SecurityCheckHomeCard(onClick: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14283A)),
