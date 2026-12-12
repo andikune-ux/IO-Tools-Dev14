@@ -103,15 +103,15 @@ private fun readChargingSnapshot(context: Context): ChargingSnapshot {
         batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
     }.getOrNull()
     val currentMa = currentUa?.let { validatedChargingCurrentMilliAmp(it, charging) }
-    val voltageV = voltageMv.takeIf { it in 2500..5000 }?.div(1000f)
+    val voltageV = voltageMv.takeIf { it in 2500..10000 }?.div(1000f)
     val batteryPowerW = if (currentMa != null && voltageV != null && charging) {
         (currentMa * voltageV / 1000f).takeIf { it in 0.01f..30f }
     } else null
 
     val modelIdentity = listOf(Build.MODEL, Build.DEVICE, Build.PRODUCT).joinToString(" ").uppercase(Locale.ROOT)
     val ratedMaximum = when {
-        modelIdentity.contains("RMX3710") || modelIdentity.contains("C55") -> 33
-        modelIdentity.contains("X6827") || modelIdentity.contains("HOT 20S") -> 18
+        modelIdentity.split(Regex("[^A-Z0-9]+")).contains("RMX3710") -> 33
+        modelIdentity.split(Regex("[^A-Z0-9]+")).contains("X6827") -> 18
         else -> null
     }
     val source = when (plugged) {
@@ -175,7 +175,11 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     var bypassResult by remember { mutableStateOf<String?>(null) }
     var bypassAnimationState by remember { mutableStateOf("idle") }
     val sessionPrefs = remember(context) { context.getSharedPreferences("universal_fast_charging_sessions", Context.MODE_PRIVATE) }
-    var sessionStartedAt by remember { mutableStateOf(if (snapshot.charging) sessionPrefs.getLong("active_start", 0L).takeIf { it > 0L } ?: System.currentTimeMillis() else sessionPrefs.getLong("active_start", 0L)) }
+    var sessionStartedAt by remember { mutableStateOf(sessionPrefs.getLong("active_start", 0L).coerceAtLeast(0L)) }
+    var sessionStartPercent by remember { mutableStateOf(sessionPrefs.getInt("start_percent", -1)) }
+    var lastObservedAt by remember { mutableStateOf(sessionPrefs.getLong("last_observed_at", sessionPrefs.getLong("active_start", 0L)).coerceAtLeast(0L)) }
+    var lastObservedPercent by remember { mutableStateOf(sessionPrefs.getInt("last_observed_percent", -1)) }
+    var sessionRecoveredAtLaunch by remember { mutableStateOf(sessionStartedAt > 0L && !snapshot.charging && !snapshot.full) }
     var sessionHistory by remember { mutableStateOf(sessionPrefs.getString("history", "[]") ?: "[]") }
     var bypassPercent by remember { mutableStateOf<Int?>(null) }
     var beforeRatePerHour by remember { mutableStateOf<Float?>(null) }
@@ -194,10 +198,15 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             val next = readChargingSnapshot(context)
+            val wallNow = System.currentTimeMillis()
             val now = SystemClock.elapsedRealtime()
             if (next.charging && sessionStartedAt == 0L) {
-                sessionStartedAt = System.currentTimeMillis()
-                sessionPrefs.edit().putLong("active_start", sessionStartedAt).apply()
+                sessionStartedAt = wallNow
+                sessionStartPercent = next.percent
+                lastObservedAt = wallNow
+                lastObservedPercent = next.percent
+                sessionRecoveredAtLaunch = false
+                sessionPrefs.edit().putLong("active_start", sessionStartedAt).putInt("start_percent", sessionStartPercent).putLong("last_observed_at", lastObservedAt).putInt("last_observed_percent", lastObservedPercent).apply()
                 completedSessionDurationMs = 0L
                 bypassPercent = null
                 beforeRatePerHour = null
@@ -205,16 +214,27 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                 lastRateSampleAt = now
                 lastRateSamplePercent = next.percent
             }
+            if (next.charging && sessionStartedAt > 0L) {
+                lastObservedAt = wallNow
+                lastObservedPercent = next.percent
+                sessionPrefs.edit().putLong("active_start", sessionStartedAt).putInt("start_percent", sessionStartPercent.coerceIn(0, 100)).putLong("last_observed_at", lastObservedAt).putInt("last_observed_percent", lastObservedPercent).apply()
+            }
             if ((next.full || !next.charging) && sessionStartedAt > 0L) {
-                val endedAt = System.currentTimeMillis()
+                val endedAt = if (sessionRecoveredAtLaunch) lastObservedAt.coerceAtLeast(sessionStartedAt) else wallNow
+                val endPercent = if (sessionRecoveredAtLaunch && lastObservedPercent in 0..100) lastObservedPercent else next.percent
                 val duration = (endedAt - sessionStartedAt).coerceAtLeast(0L)
                 completedSessionDurationMs = duration
                 val history = runCatching { JSONArray(sessionHistory) }.getOrElse { JSONArray() }
-                history.put(JSONObject().put("startedAt", sessionStartedAt).put("endedAt", endedAt).put("startPercent", lastRateSamplePercent).put("endPercent", next.percent).put("durationMs", duration).put("completed", next.full))
+                val reason = when { next.full -> "full"; sessionRecoveredAtLaunch -> "unknown_gap"; else -> "disconnected" }
+                history.put(JSONObject().put("startedAt", sessionStartedAt).put("endedAt", endedAt).put("startPercent", sessionStartPercent.takeIf { it in 0..100 } ?: endPercent).put("endPercent", endPercent).put("durationMs", duration).put("completed", next.full).put("endReason", reason))
                 while (history.length() > 10) history.remove(0)
                 sessionHistory = history.toString()
-                sessionPrefs.edit().putString("history", sessionHistory).remove("active_start").apply()
+                sessionPrefs.edit().putString("history", sessionHistory).remove("active_start").remove("start_percent").remove("last_observed_at").remove("last_observed_percent").apply()
                 sessionStartedAt = 0L
+                sessionStartPercent = -1
+                lastObservedAt = 0L
+                lastObservedPercent = -1
+                sessionRecoveredAtLaunch = false
             }
             if (next.charging && now - lastRateSampleAt >= 120_000L) {
                 val rate = calculateObservedChargeRate(lastRateSamplePercent, next.percent, lastRateSampleAt, now)
@@ -327,11 +347,11 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Estimasi sebelum BYPASS", color = Color(0xFF75BDE5), fontSize = 11.sp)
+                            Text("Estimasi sebelum titik uji", color = Color(0xFF75BDE5), fontSize = 11.sp)
                             Text(remainingLabel(beforeRatePerHour), color = Color.White, fontSize = 11.sp)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Estimasi sesudah BYPASS", color = Color(0xFF65D6A3), fontSize = 11.sp)
+                            Text("Estimasi setelah titik uji", color = Color(0xFF65D6A3), fontSize = 11.sp)
                             Text(remainingLabel(afterRatePerHour), color = Color.White, fontSize = 11.sp)
                         }
                         Text("Estimasi memakai perubahan persentase yang teramati. Android melaporkan level baterai dalam bilangan bulat pada perangkat ini; angka desimal tidak dibuat-buat.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
@@ -350,7 +370,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 val start = item.optInt("startPercent", -1)
                                 val end = item.optInt("endPercent", -1)
                                 val duration = item.optLong("durationMs", 0L)
-                                val status = if (item.optBoolean("completed")) "Penuh" else "Terputus"
+                                val status = when (item.optString("endReason")) { "full" -> "Penuh"; "unknown_gap" -> "Waktu akhir tidak diketahui"; else -> "Terputus" }
                                 Text("$start% → $end% • ${durationLabel(duration)} • $status", color = Color(0xFFB8C7D6), fontSize = 10.sp)
                             }
                         }
@@ -372,7 +392,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("BYPASS CHARGER BEDA MEREK", color = Color(0xFFF0C878), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("UJI KOMPATIBILITAS CHARGER BEDA MEREK", color = Color(0xFFF0C878), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(bypassPercent?.let { "Titik pembanding tercatat pada ${it}%." } ?: "Titik pembanding belum dicatat.", color = Color(0xFF9BAEC3), fontSize = 10.sp)
                         Text(
                             "Masukkan batas maksimum pengisian HP dan daya maksimum adaptor dari spesifikasi resminya. Berlaku untuk semua merek; nilai yang tidak dikenali tidak akan ditebak.",
@@ -433,7 +453,7 @@ fun UniversalFastChargingScreen(onClose: () -> Unit) {
                                 Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
                             }
                             Spacer(Modifier.size(7.dp))
-                            Text(if (bypassAnimationState == "checking") "MEMERIKSA..." else "BYPASS CHARGER")
+                            Text(if (bypassAnimationState == "checking") "MEMERIKSA..." else "UJI KOMPATIBILITAS")
                         }
                         AnimatedVisibility(
                             visible = bypassAnimationState != "idle",

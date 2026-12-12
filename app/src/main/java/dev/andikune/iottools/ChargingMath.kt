@@ -3,9 +3,10 @@ package dev.andikune.iottools
 /** Converts Android's BATTERY_PROPERTY_CURRENT_NOW (microamps) to a usable battery-side charging current. */
 internal fun validatedChargingCurrentMilliAmp(currentMicroAmp: Long, charging: Boolean): Float? {
     if (!charging || currentMicroAmp == Long.MIN_VALUE) return null
-    val magnitude = kotlin.math.abs(currentMicroAmp.toDouble())
-    if (magnitude < 10_000.0 || magnitude > 8_000_000.0) return null
-    return (magnitude / 1_000.0).toFloat()
+    // Positive values indicate current flowing into the battery on Android.
+    // Do not conceal a negative/discharging reading by taking its absolute value.
+    if (currentMicroAmp < 10_000L || currentMicroAmp > 8_000_000L) return null
+    return (currentMicroAmp / 1_000.0).toFloat()
 }
 
 /** Returns a percentage-per-hour rate only after a real increase over at least two minutes. */

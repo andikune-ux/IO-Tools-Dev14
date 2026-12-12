@@ -8,7 +8,12 @@ class ChargingMathTest {
     @Test fun rejectsTinyUnavailableAndNonChargingCurrent() {
         assertNull(validatedChargingCurrentMilliAmp(1_000L, true))
         assertNull(validatedChargingCurrentMilliAmp(Long.MIN_VALUE, true))
+        assertNull(validatedChargingCurrentMilliAmp(-500_000L, true))
         assertNull(validatedChargingCurrentMilliAmp(500_000L, false))
+    }
+
+    @Test fun rejectsImplausibleHighCurrent() {
+        assertNull(validatedChargingCurrentMilliAmp(9_000_000L, true))
     }
 
     @Test fun convertsPlausibleCurrentToMilliAmps() {
