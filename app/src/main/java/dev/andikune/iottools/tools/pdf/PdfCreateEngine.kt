@@ -100,7 +100,11 @@ object PdfCreateEngine {
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Gambar '$name' rusak." }
         val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
         require(pixels <= MAX_IMAGE_PIXELS) { "Gambar '$name' terlalu besar untuk diproses dengan aman." }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        val sample = if (pixels > 12_000_000L) {
+            kotlin.math.ceil(kotlin.math.sqrt(pixels / 12_000_000.0)).toInt().coerceAtLeast(1)
+        } else 1
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: throw IllegalStateException("Gagal memuat gambar '$name'.")
         try {
             val page = PDPage(PDRectangle.A4)
