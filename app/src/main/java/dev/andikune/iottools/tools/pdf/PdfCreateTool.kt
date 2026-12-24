@@ -105,20 +105,31 @@ fun PdfCreateTool() {
         )
         if (files.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${files.size} file dipilih", color = TextSecondary, fontSize = 10.sp)
+                TextButton(onClick = { if (!busy) { files.clear(); result = null; error = null } }, enabled = !busy) {
+                    Text("HAPUS SEMUA", color = AccentRose, fontSize = 10.sp)
+                }
+            }
             files.forEachIndexed { index, uri ->
                 val name = displayName(uri)
                 val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 val supported = PdfCreateEngine.supportedExtension(name)
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Icon(
-                        imageVector = when (ext) {
-                            "pdf" -> Icons.Default.PictureAsPdf
-                            "jpg", "jpeg", "png", "webp", "bmp" -> Icons.Default.Image
-                            else -> Icons.Default.Description
-                        },
-                        contentDescription = null,
-                        tint = if (supported) AccentCyan else AccentRose
-                    )
+                    if (ext in setOf("jpg", "jpeg", "png", "webp", "bmp")) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = name,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(7.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (ext == "pdf") Icons.Default.PictureAsPdf else Icons.Default.Description,
+                            contentDescription = null,
+                            tint = if (supported) AccentCyan else AccentRose
+                        )
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(name, color = TextPrimary, fontSize = 11.sp, maxLines = 1)
                         Text(if (supported) "Siap diproses" else "Format belum didukung", color = if (supported) AccentEmerald else AccentRose, fontSize = 9.sp)
