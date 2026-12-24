@@ -149,7 +149,9 @@ fun PdfTools() {
 
         item {
             CyberCard(borderColor = if (activeSubTool == 3) AccentAmber else SlateBorder) {
-                if (activeSubTool == 5) {\n                    PdfCreateTool()\n                } else if (activeSubTool == 0) {
+                if (activeSubTool == 5) {
+                    PdfCreateTool()
+                } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Pilih dua file atau lebih. Urutan pilihan akan dipertahankan.", color = TextSecondary, fontSize = 12.sp)
