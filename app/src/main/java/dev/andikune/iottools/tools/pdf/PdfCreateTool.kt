@@ -27,7 +27,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text\nimport androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import coil.compose.AsyncImage
 import androidx.compose.ui.Alignment
@@ -56,7 +57,11 @@ fun PdfCreateTool() {
     var outputName by remember { mutableStateOf("Dokumen_Baru.pdf") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<Uri?>(null) }\n    var progress by remember { mutableIntStateOf(0) }\n    var pageSize by remember { mutableStateOf("A4") }\n    var landscape by remember { mutableStateOf(false) }\n    var margin by remember { mutableIntStateOf(1) }
+    var result by remember { mutableStateOf<Uri?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var pageSize by remember { mutableStateOf("A4") }
+    var landscape by remember { mutableStateOf(false) }
+    var margin by remember { mutableIntStateOf(1) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
         if (selected.isNotEmpty()) {
@@ -130,7 +135,25 @@ fun PdfCreateTool() {
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("Ukuran halaman", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("A4", "A5", "Letter", "Legal").forEach { size ->
+                FilterChip(selected = pageSize == size, onClick = { pageSize = size }, label = { Text(size, fontSize = 10.sp) })
+            }
+        }
+        Text("Orientasi", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("Portrait", fontSize = 10.sp) })
+            FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("Landscape", fontSize = 10.sp) })
+        }
+        Text("Margin", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Tanpa" to 0, "Normal" to 1, "Lebar" to 2).forEach { option ->
+                FilterChip(selected = margin == option.second, onClick = { margin = option.second }, label = { Text(option.first, fontSize = 10.sp) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(value = outputName, onValueChange = { outputName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nama file PDF") })
         Spacer(Modifier.height(12.dp))
         CyberButton(
@@ -141,6 +164,7 @@ fun PdfCreateTool() {
                 busy = true
                 error = null
                 result = null
+                progress = 0
                 val ordered = files.toList()
                 scope.launch {
                     try {
@@ -153,7 +177,12 @@ fun PdfCreateTool() {
                 }
             }
         )
-        if (busy) {\n            Spacer(Modifier.height(8.dp))\n            LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())\n            Text("Memproses PDF... $progress%", color = TextSecondary, fontSize = 10.sp)\n        }\n        if (error != null) {
+        if (busy) {
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())
+            Text("Memproses PDF... $progress%", color = TextSecondary, fontSize = 10.sp)
+        }
+        if (error != null) {
             Spacer(Modifier.height(8.dp))
             Text(error!!, color = AccentRose, fontSize = 11.sp)
         }
