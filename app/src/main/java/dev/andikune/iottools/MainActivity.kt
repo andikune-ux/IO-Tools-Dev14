@@ -565,21 +565,33 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
         ) {
             sections.forEach { section ->
                 val selected = selectedSection == section
+                val clayColor = when (section) {
+                    ToolkitSection.ALL -> Color(0xFFB8A6FF)       // lavender
+                    ToolkitSection.DOWNLOADER -> Color(0xFFFF7A6B) // coral
+                    ToolkitSection.BYPASS -> Color(0xFFF5B8D0)     // pink
+                    ToolkitSection.MEDIA -> Color(0xFF7DD4A8)      // mint
+                    ToolkitSection.IMAGE -> Color(0xFFF0BD91)      // peach
+                    ToolkitSection.DOCUMENT -> Color(0xFFC7B5F2)   // soft violet
+                    ToolkitSection.UTILITY -> Color(0xFFE8C987)    // sand
+                    ToolkitSection.NETWORK -> Color(0xFF9CCDB8)    // sage
+                    ToolkitSection.PRIVACY -> Color(0xFFD9A6B8)    // dusty rose
+                }
                 Surface(
                     onClick = { selectedSection = section },
                     shape = RoundedCornerShape(50),
-                    color = if (selected) PrimaryIndigoLight else SlateElevated,
+                    color = if (selected) clayColor else clayColor.copy(alpha = 0.16f),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (selected) PrimaryIndigoLight else SlateBorder
-                    )
+                        clayColor.copy(alpha = if (selected) 0.95f else 0.48f)
+                    ),
+                    tonalElevation = if (selected) 2.dp else 0.dp
                 ) {
                     Text(
                         text = section.label,
                         modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
-                        color = if (selected) Color.White else TextSecondary,
+                        color = if (selected) Color(0xFF342E40) else clayColor,
                         fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
                 }
