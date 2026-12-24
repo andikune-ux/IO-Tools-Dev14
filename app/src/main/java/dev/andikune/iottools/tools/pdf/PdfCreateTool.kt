@@ -233,6 +233,7 @@ fun PdfCreateTool() {
                 )
             }
         }
-        Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. DOC/DOCX, XLS/XLSX, PPT/PPTX, RTF, dan format Office belum didukung; aplikasi belum memiliki mesin konversi lokal yang aman dan ringan.", color = TextSecondary, fontSize = 10.sp)
+        Text("Ukuran halaman, orientasi, dan margin berlaku untuk foto serta teks. Halaman PDF mempertahankan ukuran dan orientasi aslinya.", color = TextSecondary, fontSize = 10.sp)
+        Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. DOC/DOCX, XLS/XLSX, PPT/PPTX, RTF, TIFF, dan HEIC belum didukung karena belum tersedia mesin konversi lokal yang aman dan ringan.", color = TextSecondary, fontSize = 10.sp)
     }
 }
