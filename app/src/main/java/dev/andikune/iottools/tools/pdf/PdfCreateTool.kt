@@ -1,0 +1,150 @@
+package dev.andikune.iottools.tools.pdf
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.andikune.iottools.tools.common.MediaStoreSaver
+import dev.andikune.iottools.ui.components.CyberButton
+import dev.andikune.iottools.ui.components.CyberCard
+import dev.andikune.iottools.ui.components.CyberSecondaryButton
+import dev.andikune.iottools.ui.theme.AccentCyan
+import dev.andikune.iottools.ui.theme.AccentEmerald
+import dev.andikune.iottools.ui.theme.AccentRose
+import dev.andikune.iottools.ui.theme.TextPrimary
+import dev.andikune.iottools.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+@Composable
+fun PdfCreateTool() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val files = remember { mutableStateListOf<Uri>() }
+    var outputName by remember { mutableStateOf("Dokumen_Baru.pdf") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<Uri?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
+        if (selected.isNotEmpty()) {
+            val additions = selected.filter { it !in files }
+            if (files.size + additions.size > 50) error = "Maksimal 50 file dalam satu proses."
+            else {
+                files.addAll(additions)
+                error = null
+                result = null
+            }
+        }
+    }
+
+    fun displayName(uri: Uri): String =
+        MediaStoreSaver.displayName(context, uri) ?: uri.lastPathSegment ?: "File"
+
+    fun move(index: Int, delta: Int) {
+        val next = index + delta
+        if (next in files.indices) {
+            val item = files.removeAt(index)
+            files.add(next, item)
+        }
+    }
+
+    CyberCard(borderColor = AccentCyan) {
+        Text("Buat PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text("Gabungkan PDF, foto, dan teks menjadi satu dokumen. Urutan daftar menentukan urutan halaman.", color = TextSecondary, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        CyberSecondaryButton(
+            text = if (files.isEmpty()) "TAMBAH FILE" else "TAMBAH FILE LAGI (${files.size})",
+            onClick = { if (!busy) picker.launch(arrayOf("*/*")) }
+        )
+        if (files.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            files.forEachIndexed { index, uri ->
+                val name = displayName(uri)
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val supported = PdfCreateEngine.supportedExtension(name)
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(
+                        imageVector = when (ext) {
+                            "pdf" -> Icons.Default.PictureAsPdf
+                            "jpg", "jpeg", "png", "webp", "bmp" -> Icons.Default.Image
+                            else -> Icons.Default.Description
+                        },
+                        contentDescription = null,
+                        tint = if (supported) AccentCyan else AccentRose
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(name, color = TextPrimary, fontSize = 11.sp, maxLines = 1)
+                        Text(if (supported) "Siap diproses" else "Format belum didukung", color = if (supported) AccentEmerald else AccentRose, fontSize = 9.sp)
+                    }
+                    IconButton(onClick = { move(index, -1) }, enabled = !busy && index > 0) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "Naik", tint = TextSecondary)
+                    }
+                    IconButton(onClick = { move(index, 1) }, enabled = !busy && index < files.lastIndex) {
+                        Icon(Icons.Default.ArrowDownward, contentDescription = "Turun", tint = TextSecondary)
+                    }
+                    IconButton(onClick = { files.removeAt(index); result = null }, enabled = !busy) {
+                        Icon(Icons.Default.Delete, contentDescription = "Hapus", tint = AccentRose)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = outputName, onValueChange = { outputName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nama file PDF") })
+        Spacer(Modifier.height(12.dp))
+        CyberButton(
+            text = if (busy) "MEMBUAT PDF..." else "BUAT PDF",
+            enabled = !busy && files.isNotEmpty() && files.all { PdfCreateEngine.supportedExtension(displayName(it)) } && outputName.isNotBlank(),
+            onClick = {
+                if (busy) return@CyberButton
+                busy = true
+                error = null
+                result = null
+                val ordered = files.toList()
+                scope.launch {
+                    try {
+                        result = PdfCreateEngine.create(context, ordered, outputName.trim())
+                    } catch (e: Exception) {
+                        error = e.message ?: "Gagal membuat PDF."
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        )
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(error!!, color = AccentRose, fontSize = 11.sp)
+        }
+        if (result != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("PDF berhasil dibuat: ${MediaStoreSaver.displayName(context, result!!) ?: "Dokumen_Baru.pdf"}", color = AccentEmerald, fontSize = 11.sp)
+        }
+        Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. Dokumen Office belum diaktifkan karena belum ada mesin konversi lokal terpasang.", color = TextSecondary, fontSize = 10.sp)
+    }
+}
