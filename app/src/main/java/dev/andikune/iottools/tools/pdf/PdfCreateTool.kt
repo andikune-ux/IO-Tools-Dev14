@@ -1,6 +1,7 @@
 package dev.andikune.iottools.tools.pdf
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
@@ -60,6 +64,7 @@ fun PdfCreateTool() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Uri?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var pageSize by remember { mutableStateOf("A4") }
     var landscape by remember { mutableStateOf(false) }
@@ -110,7 +115,7 @@ fun PdfCreateTool() {
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("${files.size} file dipilih", color = TextSecondary, fontSize = 10.sp)
-                TextButton(onClick = { if (!busy) { files.clear(); result = null; error = null } }, enabled = !busy) {
+                TextButton(onClick = { if (!busy) { files.clear(); result = null; previewBitmap = null; error = null } }, enabled = !busy) {
                     Text("HAPUS SEMUA", color = AccentRose, fontSize = 10.sp)
                 }
             }
@@ -143,7 +148,7 @@ fun PdfCreateTool() {
                     IconButton(onClick = { move(index, 1) }, enabled = !busy && index < files.lastIndex) {
                         Icon(Icons.Default.ArrowDownward, contentDescription = "Turun", tint = TextSecondary)
                     }
-                    IconButton(onClick = { files.removeAt(index); result = null }, enabled = !busy) {
+                    IconButton(onClick = { files.removeAt(index); result = null; previewBitmap = null }, enabled = !busy) {
                         Icon(Icons.Default.Delete, contentDescription = "Hapus", tint = AccentRose)
                     }
                 }
@@ -178,11 +183,14 @@ fun PdfCreateTool() {
                 busy = true
                 error = null
                 result = null
+                previewBitmap = null
                 progress = 0
                 val ordered = files.toList()
                 createJob = scope.launch {
                     try {
-                        result = PdfCreateEngine.create(context, ordered, outputName.trim(), pageSize, landscape, margin) { value -> progress = value }
+                        val created = PdfCreateEngine.create(context, ordered, outputName.trim(), pageSize, landscape, margin) { value -> progress = value }
+                        result = created
+                        previewBitmap = runCatching { PdfCreateEngine.renderFirstPage(context, created) }.getOrNull()
                     } catch (e: CancellationException) {
                         error = "Pembuatan PDF dibatalkan."
                         throw e
@@ -208,6 +216,16 @@ fun PdfCreateTool() {
         if (result != null) {
             Spacer(Modifier.height(8.dp))
             Text("PDF berhasil dibuat: ${MediaStoreSaver.displayName(context, result!!) ?: "Dokumen_Baru.pdf"}", color = AccentEmerald, fontSize = 11.sp)
+            if (previewBitmap != null) {
+                Spacer(Modifier.height(8.dp))
+                Text("Pratinjau halaman pertama", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                Image(
+                    bitmap = previewBitmap!!.asImageBitmap(),
+                    contentDescription = "Pratinjau PDF",
+                    modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Fit
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CyberSecondaryButton(
                     text = "BUKA PDF",
