@@ -60,11 +60,22 @@ fun PdfTools() {
     }
     val mergePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
             val additions = uris.filter { it !in mergeUris }
-            if (mergeUris.size + additions.size > 50) error = "Maksimal 50 file dalam satu proses."
-            else mergeUris.addAll(additions)
+            if (mergeUris.size + additions.size > 50) {
+                error = "Maksimal 50 file dalam satu proses."
+            } else {
+                mergeUris.addAll(additions)
+                error = null
+            }
             status = null
-            error = null
             lastOutputs = emptyList()
         }
     }
@@ -74,6 +85,16 @@ fun PdfTools() {
 
     fun outputBase(uri: Uri?): String =
         sourceName(uri).substringBeforeLast('.', "dokumen").ifBlank { "dokumen" }
+
+    fun moveMergeUri(index: Int, offset: Int) {
+        val target = index + offset
+        if (target in mergeUris.indices) {
+            val item = mergeUris.removeAt(index)
+            mergeUris.add(target, item)
+            lastOutputs = emptyList()
+            status = null
+        }
+    }
 
     fun runOperation(block: suspend () -> List<Uri>) {
         if (busy) return
@@ -155,7 +176,7 @@ fun PdfTools() {
                 } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Pilih PDF, dokumen teks, CSV, atau foto. File yang didukung dikonversi menjadi halaman lalu disatukan sesuai urutan.", color = TextSecondary, fontSize = 12.sp)
+                    Text("Pilih PDF, foto, TXT, atau CSV. Format yang didukung dikonversi menjadi halaman lalu disatukan sesuai urutan.", color = TextSecondary, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberSecondaryButton(
                         text = if (mergeUris.isEmpty()) "TAMBAH FILE" else "TAMBAH FILE LAGI (${mergeUris.size})",
@@ -163,21 +184,65 @@ fun PdfTools() {
                     )
                     if (mergeUris.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${mergeUris.size} file dipilih · urutan menentukan halaman", color = TextSecondary, fontSize = 10.sp)
+                            TextButton(onClick = {
+                                if (!busy) {
+                                    mergeUris.clear()
+                                    status = null
+                                    error = null
+                                    lastOutputs = emptyList()
+                                }
+                            }, enabled = !busy) {
+                                Text("HAPUS SEMUA", color = AccentRose, fontSize = 10.sp)
+                            }
+                        }
                         mergeUris.forEachIndexed { index, uri ->
-                            Text(
-                                "${index + 1}. ${sourceName(uri)}",
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            )
+                            val name = sourceName(uri)
+                            val supported = PdfCreateEngine.supportedExtension(name)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        (index + 1).toString() + ". " + name,
+                                        color = TextPrimary,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (supported) "Siap dikonversi / digabung" else "Format belum didukung",
+                                        color = if (supported) AccentEmerald else AccentRose,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                                IconButton(onClick = { moveMergeUri(index, -1) }, enabled = !busy && index > 0) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Naik", tint = TextSecondary)
+                                }
+                                IconButton(onClick = { moveMergeUri(index, 1) }, enabled = !busy && index < mergeUris.lastIndex) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Turun", tint = TextSecondary)
+                                }
+                                IconButton(onClick = {
+                                    mergeUris.removeAt(index)
+                                    status = null
+                                    lastOutputs = emptyList()
+                                }, enabled = !busy) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Hapus file", tint = AccentRose)
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberButton(
                         text = if (busy) "MEMPROSES..." else "GABUNGKAN SEKARANG",
-                        enabled = !busy && mergeUris.isNotEmpty(),
+                        enabled = !busy && mergeUris.isNotEmpty() && mergeUris.all { PdfCreateEngine.supportedExtension(sourceName(it)) },
                         onClick = {
                             runOperation {
                                 listOf(PdfCreateEngine.create(context, mergeUris.toList(), "Gabungan_${System.currentTimeMillis()}.pdf"))
