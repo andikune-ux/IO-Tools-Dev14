@@ -60,8 +60,9 @@ fun PdfTools() {
     }
     val mergePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            mergeUris.clear()
-            mergeUris.addAll(uris)
+            val additions = uris.filter { it !in mergeUris }
+            if (mergeUris.size + additions.size > 50) error = "Maksimal 50 file dalam satu proses."
+            else mergeUris.addAll(additions)
             status = null
             error = null
             lastOutputs = emptyList()
@@ -154,11 +155,11 @@ fun PdfTools() {
                 } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Pilih dua file atau lebih. Urutan pilihan akan dipertahankan.", color = TextSecondary, fontSize = 12.sp)
+                    Text("Pilih PDF, dokumen teks, CSV, atau foto. File yang didukung dikonversi menjadi halaman lalu disatukan sesuai urutan.", color = TextSecondary, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberSecondaryButton(
-                        text = if (mergeUris.isEmpty()) "PILIH FILE PDF" else "PILIH ULANG (${mergeUris.size} FILE)",
-                        onClick = { if (!busy) mergePicker.launch(arrayOf("application/pdf")) }
+                        text = if (mergeUris.isEmpty()) "TAMBAH FILE" else "TAMBAH FILE LAGI (${mergeUris.size})",
+                        onClick = { if (!busy) mergePicker.launch(arrayOf("*/*")) }
                     )
                     if (mergeUris.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -176,10 +177,10 @@ fun PdfTools() {
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberButton(
                         text = if (busy) "MEMPROSES..." else "GABUNGKAN SEKARANG",
-                        enabled = !busy && mergeUris.size >= 2,
+                        enabled = !busy && mergeUris.isNotEmpty(),
                         onClick = {
                             runOperation {
-                                listOf(PdfEngine.merge(context, mergeUris.toList(), "Gabungan_${System.currentTimeMillis()}.pdf"))
+                                listOf(PdfCreateEngine.create(context, mergeUris.toList(), "Gabungan_${System.currentTimeMillis()}.pdf"))
                             }
                         }
                     )
