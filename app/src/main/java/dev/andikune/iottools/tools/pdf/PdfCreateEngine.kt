@@ -105,6 +105,95 @@ object PdfCreateEngine {
         }
     }
 
+    suspend fun createFromEditor(
+        context: Context,
+        text: String,
+        images: List<Uri>,
+        outputName: String,
+        pageSize: String = "A4",
+        landscape: Boolean = false,
+        margin: Int = 1,
+        onProgress: (Int) -> Unit = {}
+    ): Uri = withContext(Dispatchers.IO) {
+        require(text.isNotBlank() || images.isNotEmpty()) { "Tulis teks atau tambahkan minimal satu foto." }
+        require(images.size <= MAX_INPUTS) { "Maksimal $MAX_INPUTS foto." }
+        if (!initialized) synchronized(this@PdfCreateEngine) {
+            if (!initialized) {
+                PDFBoxResourceLoader.init(context.applicationContext)
+                initialized = true
+            }
+        }
+        PDDocument(MemoryUsageSetting.setupMixed(8L * 1024L * 1024L).setTempDir(context.cacheDir)).use { output ->
+            if (text.isNotBlank()) appendEditorText(output, text, pageSize, landscape, margin)
+            images.forEachIndexed { index, uri ->
+                currentCoroutineContext().ensureActive()
+                val name = MediaStoreSaver.displayName(context, uri) ?: "Foto"
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                require(ext in supportedImages) { "Format foto '$name' belum didukung." }
+                appendImage(context, output, uri, name, pageSize, landscape, margin)
+                withContext(Dispatchers.Main) {
+                    onProgress(((index + 1) * 85 / images.size.coerceAtLeast(1)).coerceIn(1, 85))
+                }
+            }
+            require(output.numberOfPages in 1..MAX_OUTPUT_PAGES) { "Jumlah halaman PDF tidak valid." }
+            currentCoroutineContext().ensureActive()
+            val safeName = MediaStoreSaver.sanitizeFileName(
+                if (outputName.endsWith(".pdf", true)) outputName else "$outputName.pdf",
+                "Dokumen_Baru.pdf"
+            )
+            val temp = File.createTempFile("pdf_editor_", ".pdf", context.cacheDir)
+            try {
+                FileOutputStream(temp).use { output.save(it) }
+                withContext(Dispatchers.Main) { onProgress(92) }
+                val saved = temp.inputStream().use { input ->
+                    MediaStoreSaver.saveStream(context, safeName, "application/pdf", input, "IO Tools/PDF Tools")
+                } ?: throw IllegalStateException("Gagal menyimpan PDF ke folder Download/IO Tools/PDF Tools.")
+                withContext(Dispatchers.Main) { onProgress(100) }
+                saved
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    private fun appendEditorText(
+        target: PDDocument,
+        content: String,
+        pageSize: String,
+        landscape: Boolean,
+        marginOption: Int
+    ) {
+        require(content.length <= 500_000) { "Teks terlalu panjang (maksimal 500.000 karakter)." }
+        val normalized = content.replace("\r\n", "\n").replace('\r', '\n')
+        val pageBox = pageRectangle(pageSize, landscape)
+        val margin = marginPoints(marginOption)
+        val maxChars = ((pageBox.width - margin * 2) / 5.4f).toInt().coerceIn(30, 150)
+        val lines = normalized.lines().flatMap { line ->
+            if (line.isEmpty()) listOf("") else line.chunked(maxChars)
+        }
+        val perPage = ((pageBox.height - margin * 2) / LINE_HEIGHT).toInt().coerceAtLeast(1)
+        var cursor = 0
+        while (cursor < lines.size) {
+            val page = PDPage(pageBox)
+            target.addPage(page)
+            PDPageContentStream(target, page).use { stream ->
+                stream.beginText()
+                stream.setFont(PDType1Font.HELVETICA, 10f)
+                stream.setLeading(LINE_HEIGHT)
+                stream.newLineAtOffset(margin, pageBox.height - margin)
+                var count = 0
+                while (cursor < lines.size && count < perPage) {
+                    val safe = lines[cursor].map { if (it.code in 32..255) it else '?' }.joinToString("")
+                    stream.showText(safe)
+                    stream.newLine()
+                    cursor++
+                    count++
+                }
+                stream.endText()
+            }
+        }
+    }
+
     suspend fun renderFirstPage(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
         input.use { stream ->
