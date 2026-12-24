@@ -21,6 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -456,105 +459,220 @@ private fun toolTitleAccent(category: ToolCategory): Color = when (category) {
     ToolCategory.LINK_BYPASS -> Color(0xFF9BCBB0)  // matte green
 }
 
+private enum class ToolkitSection(val label: String) {
+    ALL("Semua"),
+    DOWNLOADER("Downloader"),
+    BYPASS("Bypass"),
+    MEDIA("Media"),
+    IMAGE("Gambar"),
+    DOCUMENT("Dokumen"),
+    UTILITY("Utilitas"),
+    NETWORK("Jaringan"),
+    PRIVACY("Privasi")
+}
+
+private fun ToolCategory.toolkitSection(): ToolkitSection = when (this) {
+    ToolCategory.TIKTOK,
+    ToolCategory.WHATSAPP_STATUS,
+    ToolCategory.YOUTUBE,
+    ToolCategory.INSTAGRAM,
+    ToolCategory.TERABOX,
+    ToolCategory.UC_BROWSER -> ToolkitSection.DOWNLOADER
+    ToolCategory.LINK_BYPASS -> ToolkitSection.BYPASS
+    ToolCategory.MEDIA -> ToolkitSection.MEDIA
+    ToolCategory.IMAGE -> ToolkitSection.IMAGE
+    ToolCategory.PDF -> ToolkitSection.DOCUMENT
+    ToolCategory.QR_BARCODE,
+    ToolCategory.DATA_HASH -> ToolkitSection.UTILITY
+    ToolCategory.NETWORK -> ToolkitSection.NETWORK
+    ToolCategory.PRIVACY -> ToolkitSection.PRIVACY
+}
+
 @Composable
 fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
+    var selectedSection by rememberSaveable { mutableStateOf(ToolkitSection.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val sections = listOf(
+        ToolkitSection.ALL,
+        ToolkitSection.DOWNLOADER,
+        ToolkitSection.BYPASS,
+        ToolkitSection.MEDIA,
+        ToolkitSection.IMAGE,
+        ToolkitSection.DOCUMENT,
+        ToolkitSection.UTILITY,
+        ToolkitSection.NETWORK,
+        ToolkitSection.PRIVACY
+    )
+    val allTools = ToolCategory.values().toList()
+    val filteredTools = allTools.filter { tool ->
+        (selectedSection == ToolkitSection.ALL || tool.toolkitSection() == selectedSection) &&
+            (searchQuery.isBlank() ||
+                tool.label.contains(searchQuery.trim(), ignoreCase = true) ||
+                tool.description.contains(searchQuery.trim(), ignoreCase = true) ||
+                tool.toolkitSection().label.contains(searchQuery.trim(), ignoreCase = true))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(SlateCanvas)
-            .padding(16.dp)
+            .padding(horizontal = 16.dp)
     ) {
+        Spacer(modifier = Modifier.height(8.dp))
         CyberTerminalHeader(
             title = "All-in-One Toolkit",
             subtitle = "14 Modul Utilitas & Media Downloader Pro",
             statusText = "READY",
             statusColor = AccentEmerald
         )
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(14.dp))
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Cari tools atau fitur...", color = TextMuted, fontSize = 13.sp) },
+            leadingIcon = {
+                Icon(Icons.Default.Search, contentDescription = "Cari", tint = TextSecondary)
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Hapus pencarian", tint = TextSecondary)
+                    }
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PrimaryIndigoLight,
+                unfocusedBorderColor = SlateBorder,
+                focusedContainerColor = SlateElevated,
+                unfocusedContainerColor = SlateElevated,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                cursorColor = PrimaryIndigoLight
+            )
+        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(ToolCategory.values().size) { idx ->
-                val cat = ToolCategory.values()[idx]
+            sections.forEach { section ->
+                val selected = selectedSection == section
                 Surface(
-                    onClick = { onSelectCategory(cat) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = SlateElevated,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, SlateBorder),
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
+                    onClick = { selectedSection = section },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) PrimaryIndigoLight else SlateElevated,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) PrimaryIndigoLight else SlateBorder
+                    )
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(cat.color.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = cat.icon,
-                                contentDescription = cat.label,
-                                tint = cat.color,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    Text(
+                        text = section.label,
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+                        color = if (selected) Color.White else TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            val titleWords = cat.label.trim().split(Regex("\\s+"), limit = 3)
-                            val titleAccent = toolTitleAccent(cat)
-                            Text(
-                                text = buildAnnotatedString {
-                                    if (titleWords.isNotEmpty()) {
-                                        append(titleWords.first())
-                                        if (titleWords.size > 1) {
-                                            append(" ")
-                                            withStyle(SpanStyle(color = titleAccent)) {
-                                                append(titleWords[1])
-                                            }
-                                            if (titleWords.size > 2) {
-                                                append(" ")
-                                                append(titleWords.drop(2).joinToString(" "))
-                                            }
-                                        }
-                                    }
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                maxLines = 2
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = cat.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                fontSize = 6.sp,
-                                lineHeight = 7.sp,
-                                maxLines = 3,
-                                softWrap = true
-                            )
+        androidx.compose.foundation.lazy.LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            if (filteredTools.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Tools tidak ditemukan", color = TextSecondary, fontSize = 13.sp)
+                    }
+                }
+            } else if (selectedSection != ToolkitSection.ALL || searchQuery.isNotBlank()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            selectedSection.let { if (it == ToolkitSection.ALL) "Hasil Pencarian" else it.label },
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text("${filteredTools.size} modul", color = TextMuted, fontSize = 10.sp)
+                    }
+                }
+                items(filteredTools, key = { it.name }) { tool ->
+                    ToolkitToolRow(tool = tool, onClick = { onSelectCategory(tool) })
+                }
+            } else {
+                sections.filter { it != ToolkitSection.ALL }.forEach { section ->
+                    val sectionTools = filteredTools.filter { it.toolkitSection() == section }
+                    if (sectionTools.isNotEmpty()) {
+                        item(key = "section-${section.name}") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(section.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("${sectionTools.size} modul", color = TextMuted, fontSize = 10.sp)
+                            }
+                        }
+                        items(sectionTools, key = { it.name }) { tool ->
+                            ToolkitToolRow(tool = tool, onClick = { onSelectCategory(tool) })
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ToolkitToolRow(tool: ToolCategory, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = SlateElevated,
+        border = androidx.compose.foundation.BorderStroke(1.dp, SlateBorder),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tool.color.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(tool.icon, contentDescription = tool.label, tint = tool.color, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tool.label, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(tool.description, color = TextSecondary, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 2)
+            }
+            Icon(Icons.Default.ChevronRight, contentDescription = "Buka ${tool.label}", tint = TextMuted, modifier = Modifier.size(19.dp))
         }
     }
 }
