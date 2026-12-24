@@ -95,8 +95,9 @@ object PdfCreateEngine {
     private fun appendImage(context: Context, target: PDDocument, uri: Uri, name: String) {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsInput = resolver.openInputStream(uri)
             ?: throw IllegalStateException("Gambar '$name' tidak dapat dibaca.")
+        boundsInput.use { BitmapFactory.decodeStream(it, null, bounds) }
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Gambar '$name' rusak." }
         val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
         require(pixels <= MAX_IMAGE_PIXELS) { "Gambar '$name' terlalu besar untuk diproses dengan aman." }
