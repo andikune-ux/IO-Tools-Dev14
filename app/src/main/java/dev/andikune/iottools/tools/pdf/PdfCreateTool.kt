@@ -213,7 +213,7 @@ fun PdfCreateTool() {
                     text = "BUKA PDF",
                     onClick = {
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(result, "application/pdf")
+                            setDataAndType(result?.let { MediaStoreSaver.shareableUri(context, it) }, "application/pdf")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         runCatching { context.startActivity(intent) }
@@ -225,7 +225,7 @@ fun PdfCreateTool() {
                     onClick = {
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "application/pdf"
-                            putExtra(Intent.EXTRA_STREAM, result)
+                            putExtra(Intent.EXTRA_STREAM, result?.let { MediaStoreSaver.shareableUri(context, it) })
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
