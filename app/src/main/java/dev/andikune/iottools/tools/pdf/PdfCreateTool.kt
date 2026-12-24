@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -127,7 +126,7 @@ fun PdfCreateTool() {
         Spacer(Modifier.height(12.dp))
         CyberSecondaryButton(
             text = if (photos.isEmpty()) "TAMBAH FOTO" else "TAMBAH FOTO LAGI (" + photos.size + ")",
-            onClick = { if (!busy) photoPicker.launch(arrayOf("image/*")) }
+            onClick = { if (!busy) photoPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/bmp")) }
         )
         if (photos.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
