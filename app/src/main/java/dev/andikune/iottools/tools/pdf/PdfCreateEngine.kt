@@ -397,7 +397,7 @@ object PdfCreateEngine {
             } else if (event == XmlPullParser.END_TAG && parser.name == "p") {
                 result.append('\n')
             }
-            event = parser.eventType
+            event = parser.next()
         }
         return result.toString().trim()
     }
@@ -407,7 +407,7 @@ object PdfCreateEngine {
             val values = mutableListOf<String>()
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
+            parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
             var inString = false
             var current = StringBuilder()
             var event = parser.eventType
