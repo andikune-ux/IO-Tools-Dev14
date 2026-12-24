@@ -14,6 +14,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.rendering.PDFRenderer
 import dev.andikune.iottools.tools.common.MediaStoreSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -101,6 +102,19 @@ object PdfCreateEngine {
             }
         } finally {
             output.close()
+        }
+    }
+
+    suspend fun renderFirstPage(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
+        input.use { stream ->
+            PDDocument.load(
+                stream,
+                MemoryUsageSetting.setupMixed(4L * 1024L * 1024L).setTempDir(context.cacheDir)
+            ).use { document ->
+                if (document.numberOfPages == 0) return@use null
+                PDFRenderer(document).renderImage(0, 0.65f)
+            }
         }
     }
 
