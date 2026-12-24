@@ -12,8 +12,13 @@ class PdfEngineValidationTest {
         assertEquals(true, PdfCreateEngine.supportedExtension("pages.pdf"))
         assertEquals(true, PdfCreateEngine.supportedExtension("notes.txt"))
         assertEquals(true, PdfCreateEngine.supportedExtension("table.csv"))
-        assertEquals(false, PdfCreateEngine.supportedExtension("report.docx"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("report.docx"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("workbook.xlsx"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("slides.pptx"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("formatted.rtf"))
+        assertEquals(false, PdfCreateEngine.supportedExtension("legacy.doc"))
         assertEquals(false, PdfCreateEngine.supportedExtension("archive.zip"))
+        assertEquals(false, PdfCreateEngine.supportedExtension("movie.mp4"))
     }
 
     @Test
