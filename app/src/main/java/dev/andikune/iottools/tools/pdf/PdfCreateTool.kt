@@ -46,6 +46,8 @@ import dev.andikune.iottools.ui.theme.AccentEmerald
 import dev.andikune.iottools.ui.theme.AccentRose
 import dev.andikune.iottools.ui.theme.TextPrimary
 import dev.andikune.iottools.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -62,6 +64,7 @@ fun PdfCreateTool() {
     var pageSize by remember { mutableStateOf("A4") }
     var landscape by remember { mutableStateOf(false) }
     var margin by remember { mutableIntStateOf(1) }
+    var createJob by remember { mutableStateOf<Job?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
         if (selected.isNotEmpty()) {
@@ -177,13 +180,17 @@ fun PdfCreateTool() {
                 result = null
                 progress = 0
                 val ordered = files.toList()
-                scope.launch {
+                createJob = scope.launch {
                     try {
                         result = PdfCreateEngine.create(context, ordered, outputName.trim(), pageSize, landscape, margin) { value -> progress = value }
+                    } catch (e: CancellationException) {
+                        error = "Pembuatan PDF dibatalkan."
+                        throw e
                     } catch (e: Exception) {
                         error = e.message ?: "Gagal membuat PDF."
                     } finally {
                         busy = false
+                        createJob = null
                     }
                 }
             }
@@ -192,6 +199,7 @@ fun PdfCreateTool() {
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())
             Text("Memproses PDF... $progress%", color = TextSecondary, fontSize = 10.sp)
+            CyberSecondaryButton(text = "BATALKAN", onClick = { createJob?.cancel() })
         }
         if (error != null) {
             Spacer(Modifier.height(8.dp))
