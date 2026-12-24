@@ -383,6 +383,7 @@ object PdfCreateEngine {
 
     private fun xmlText(bytes: ByteArray): String {
         val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
         parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
         val result = StringBuilder()
         var event = parser.eventType
@@ -405,7 +406,8 @@ object PdfCreateEngine {
         val shared = entries["xl/sharedStrings.xml"]?.let { bytes ->
             val values = mutableListOf<String>()
             val parser = Xml.newPullParser()
-            parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+        parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
             var inString = false
             var current = StringBuilder()
             var event = parser.eventType
@@ -428,6 +430,7 @@ object PdfCreateEngine {
             .sortedBy { it.key.substringAfterLast("sheet").substringBefore(".").toIntOrNull() ?: Int.MAX_VALUE }
         return sheets.mapIndexed { sheetIndex, entry ->
             val parser = Xml.newPullParser()
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             parser.setInput(entry.value.inputStream(), StandardCharsets.UTF_8.name())
             val rows = mutableListOf<String>()
             var row = mutableListOf<String>()
