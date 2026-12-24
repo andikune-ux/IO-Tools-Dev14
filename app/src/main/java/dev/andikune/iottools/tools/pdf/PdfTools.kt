@@ -104,7 +104,8 @@ fun PdfTools() {
         "Pisah" to Icons.Default.CallSplit,
         "Putar" to Icons.Default.RotateRight,
         "Kunci" to Icons.Default.Lock,
-        "Kompres" to Icons.Default.Compress
+        "Kompres" to Icons.Default.Compress,
+        "Buat" to Icons.Default.PictureAsPdf
     )
 
     LazyColumn(
@@ -148,7 +149,7 @@ fun PdfTools() {
 
         item {
             CyberCard(borderColor = if (activeSubTool == 3) AccentAmber else SlateBorder) {
-                if (activeSubTool == 0) {
+                if (activeSubTool == 5) {\n                    PdfCreateTool()\n                } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Pilih dua file atau lebih. Urutan pilihan akan dipertahankan.", color = TextSecondary, fontSize = 12.sp)
