@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -19,10 +23,13 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.Text\nimport androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import coil.compose.AsyncImage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +56,7 @@ fun PdfCreateTool() {
     var outputName by remember { mutableStateOf("Dokumen_Baru.pdf") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<Uri?>(null) }
+    var result by remember { mutableStateOf<Uri?>(null) }\n    var progress by remember { mutableIntStateOf(0) }\n    var pageSize by remember { mutableStateOf("A4") }\n    var landscape by remember { mutableStateOf(false) }\n    var margin by remember { mutableIntStateOf(1) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
         if (selected.isNotEmpty()) {
@@ -137,7 +144,7 @@ fun PdfCreateTool() {
                 val ordered = files.toList()
                 scope.launch {
                     try {
-                        result = PdfCreateEngine.create(context, ordered, outputName.trim())
+                        result = PdfCreateEngine.create(context, ordered, outputName.trim(), pageSize, landscape, margin) { value -> progress = value }
                     } catch (e: Exception) {
                         error = e.message ?: "Gagal membuat PDF."
                     } finally {
@@ -146,7 +153,7 @@ fun PdfCreateTool() {
                 }
             }
         )
-        if (error != null) {
+        if (busy) {\n            Spacer(Modifier.height(8.dp))\n            LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())\n            Text("Memproses PDF... $progress%", color = TextSecondary, fontSize = 10.sp)\n        }\n        if (error != null) {
             Spacer(Modifier.height(8.dp))
             Text(error!!, color = AccentRose, fontSize = 11.sp)
         }
@@ -178,6 +185,6 @@ fun PdfCreateTool() {
                 )
             }
         }
-        Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. Dokumen Office belum diaktifkan karena belum ada mesin konversi lokal terpasang.", color = TextSecondary, fontSize = 10.sp)
+        Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. DOC/DOCX, XLS/XLSX, PPT/PPTX, RTF, dan format Office belum didukung; aplikasi belum memiliki mesin konversi lokal yang aman dan ringan.", color = TextSecondary, fontSize = 10.sp)
     }
 }
