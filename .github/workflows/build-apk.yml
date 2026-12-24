@@ -44,6 +44,25 @@ jobs:
           done
           exit 1
 
+  android-lint:
+    name: Android Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+          cache: gradle
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Run Android Lint
+        run: gradle lint --no-configuration-cache --stacktrace
+
   build:
     name: Build APK
     runs-on: ubuntu-latest
@@ -152,8 +171,8 @@ jobs:
 
   publish:
     name: Publish signed release
-    needs: [build, unit-tests]
-    if: always() && needs.build.result == 'success' && needs.unit-tests.result == 'success'
+    needs: [build, unit-tests, android-lint]
+    if: always() && needs.build.result == 'success' && needs.unit-tests.result == 'success' && needs.android-lint.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -242,7 +261,7 @@ jobs:
 
   cleanup-artifacts:
     name: Keep Only 3 Latest Workflow Artifacts
-    needs: [build, unit-tests, publish]
+    needs: [build, unit-tests, android-lint, publish]
     if: always()
     runs-on: ubuntu-latest
     concurrency:
