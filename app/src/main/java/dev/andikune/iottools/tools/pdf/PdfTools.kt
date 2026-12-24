@@ -176,7 +176,7 @@ fun PdfTools() {
                 } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Pilih PDF, foto, TXT, atau CSV. Format yang didukung dikonversi menjadi halaman lalu disatukan sesuai urutan.", color = TextSecondary, fontSize = 12.sp)
+                    Text("Pilih PDF, foto, TXT, CSV, RTF, DOCX, XLSX, atau PPTX. Isi teks diekstrak menjadi halaman PDF sesuai urutan file.", color = TextSecondary, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberSecondaryButton(
                         text = if (mergeUris.isEmpty()) "TAMBAH FILE" else "TAMBAH FILE LAGI (${mergeUris.size})",
