@@ -1,5 +1,6 @@
 package dev.andikune.iottools.tools.pdf
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -152,6 +153,30 @@ fun PdfCreateTool() {
         if (result != null) {
             Spacer(Modifier.height(8.dp))
             Text("PDF berhasil dibuat: ${MediaStoreSaver.displayName(context, result!!) ?: "Dokumen_Baru.pdf"}", color = AccentEmerald, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CyberSecondaryButton(
+                    text = "BUKA PDF",
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(result, "application/pdf")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { error = "Tidak ada aplikasi untuk membuka PDF." }
+                    }
+                )
+                CyberSecondaryButton(
+                    text = "BAGIKAN",
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_STREAM, result)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
+                    }
+                )
+            }
         }
         Text("Format saat ini: PDF, JPG, JPEG, PNG, WebP, BMP, TXT, CSV. Dokumen Office belum diaktifkan karena belum ada mesin konversi lokal terpasang.", color = TextSecondary, fontSize = 10.sp)
     }
