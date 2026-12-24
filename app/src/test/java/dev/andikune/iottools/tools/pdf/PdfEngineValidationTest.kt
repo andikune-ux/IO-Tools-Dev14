@@ -7,6 +7,16 @@ import org.junit.Test
 
 class PdfEngineValidationTest {
     @Test
+    fun recognizesSupportedCreatePdfSources() {
+        assertEquals(true, PdfCreateEngine.supportedExtension("scan.JPG"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("pages.pdf"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("notes.txt"))
+        assertEquals(true, PdfCreateEngine.supportedExtension("table.csv"))
+        assertEquals(false, PdfCreateEngine.supportedExtension("report.docx"))
+        assertEquals(false, PdfCreateEngine.supportedExtension("archive.zip"))
+    }
+
+    @Test
     fun parsesPageRangesInDocumentOrder() {
         assertEquals(listOf(0..2, 4..4), PdfEngine.parseRanges("1-3, 5", 8))
         assertEquals(listOf(0..0, 1..1, 2..2), PdfEngine.parseRanges("", 3))
