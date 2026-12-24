@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.util.Xml
 import androidx.exifinterface.media.ExifInterface
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -22,6 +23,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipInputStream
+import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 import kotlin.math.min
 
@@ -36,7 +41,7 @@ object PdfCreateEngine {
     private const val PAGE_MARGIN_DEFAULT = 36f
     private const val LINE_HEIGHT = 14f
     private val supportedImages = setOf("jpg", "jpeg", "png", "webp", "bmp")
-    private val supportedText = setOf("txt", "csv")
+    private val supportedText = setOf("txt", "csv", "rtf", "docx", "xlsx", "pptx")
 
     internal fun supportedExtension(name: String): Boolean {
         val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -72,7 +77,7 @@ object PdfCreateEngine {
                 when {
                     ext == "pdf" -> importPdf(context, output, uri)
                     ext in supportedImages -> appendImage(context, output, uri, name, pageSize, landscape, margin)
-                    ext in supportedText -> appendText(context, output, uri, name, ext == "csv", pageSize, landscape, margin)
+                    ext in supportedText -> appendText(context, output, uri, name, ext, pageSize, landscape, margin)
                 }
                 require(output.numberOfPages <= MAX_OUTPUT_PAGES) {
                     "PDF hasil melebihi batas $MAX_OUTPUT_PAGES halaman."
@@ -309,20 +314,173 @@ object PdfCreateEngine {
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
+
+    private fun extractRtfText(context: Context, uri: Uri, name: String): String {
+        val raw = context.contentResolver.openInputStream(uri)
+            ?.bufferedReader(Charsets.ISO_8859_1)?.use { it.readText() }
+            ?: throw IllegalStateException("Dokumen '$name' tidak dapat dibaca.")
+        require(raw.length <= 20_000_000) { "Dokumen '$name' terlalu besar." }
+        val unicode = Regex("\\\\u(-?\\d+)\\??").replace(raw) { match ->
+            match.groupValues[1].toIntOrNull()?.let { it.toChar().toString() } ?: ""
+        }
+        return unicode
+            .replace(Regex("\\\\'[0-9a-fA-F]{2}")) { it.value.substring(2).toInt(16).toChar().toString() }
+            .replace(Regex("\\\\(par|line)\\b ?"), "\n")
+            .replace(Regex("\\\\tab\\b ?"), "\t")
+            .replace(Regex("\\\\[a-zA-Z]+-?\\d* ?"), "")
+            .replace(Regex("\\\\([{}\\\\])"), "$1")
+            .replace("{", "")
+            .replace("}", "")
+            .trim()
+    }
+
+    private fun extractOfficeText(context: Context, uri: Uri, extension: String, name: String): String {
+        val entries = linkedMapOf<String, ByteArray>()
+        var totalBytes = 0L
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Dokumen '$name' tidak dapat dibaca.")
+        input.use { source ->
+            ZipInputStream(source).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val relevant = when (extension) {
+                        "docx" -> entry.name == "word/document.xml"
+                        "xlsx" -> entry.name == "xl/sharedStrings.xml" ||
+                            Regex("xl/worksheets/sheet\\d+\\.xml").matches(entry.name)
+                        "pptx" -> Regex("ppt/slides/slide\\d+\\.xml").matches(entry.name)
+                        else -> false
+                    }
+                    if (relevant && !entry.isDirectory) {
+                        val bytes = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            totalBytes += count
+                            require(totalBytes <= 20L * 1024L * 1024L) {
+                                "Konten dokumen '$name' terlalu besar untuk diproses."
+                            }
+                            bytes.write(buffer, 0, count)
+                        }
+                        entries[entry.name] = bytes.toByteArray()
+                    }
+                    zip.closeEntry()
+                }
+            }
+        }
+        require(entries.isNotEmpty()) { "Struktur dokumen '$name' tidak valid atau tidak didukung." }
+        return when (extension) {
+            "docx" -> xmlText(entries["word/document.xml"]!!)
+            "pptx" -> entries.entries
+                .filter { it.key.startsWith("ppt/slides/") }
+                .sortedBy { it.key.substringAfterLast("slide").substringBefore(".").toIntOrNull() ?: Int.MAX_VALUE }
+                .mapIndexed { index, entry -> "Slide " + (index + 1) + "\n" + xmlText(entry.value) }
+                .joinToString("\n\n")
+            "xlsx" -> extractXlsxText(entries)
+            else -> ""
+        }
+    }
+
+    private fun xmlText(bytes: ByteArray): String {
+        val parser = Xml.newPullParser()
+        parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
+        val result = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "t") {
+                val value = parser.nextText()
+                if (value.isNotBlank()) {
+                    if (result.isNotEmpty()) result.append(' ')
+                    result.append(value)
+                }
+            } else if (event == XmlPullParser.END_TAG && parser.name == "p") {
+                result.append('\n')
+            }
+            event = parser.eventType
+        }
+        return result.toString().trim()
+    }
+
+    private fun extractXlsxText(entries: Map<String, ByteArray>): String {
+        val shared = entries["xl/sharedStrings.xml"]?.let { bytes ->
+            val values = mutableListOf<String>()
+            val parser = Xml.newPullParser()
+            parser.setInput(bytes.inputStream(), StandardCharsets.UTF_8.name())
+            var inString = false
+            var current = StringBuilder()
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG && parser.name == "si") {
+                    inString = true
+                    current = StringBuilder()
+                } else if (event == XmlPullParser.START_TAG && parser.name == "t" && inString) {
+                    current.append(parser.nextText())
+                } else if (event == XmlPullParser.END_TAG && parser.name == "si") {
+                    values.add(current.toString())
+                    inString = false
+                }
+                event = parser.next()
+            }
+            values
+        } ?: emptyList()
+        val sheets = entries.entries
+            .filter { it.key.startsWith("xl/worksheets/") }
+            .sortedBy { it.key.substringAfterLast("sheet").substringBefore(".").toIntOrNull() ?: Int.MAX_VALUE }
+        return sheets.mapIndexed { sheetIndex, entry ->
+            val parser = Xml.newPullParser()
+            parser.setInput(entry.value.inputStream(), StandardCharsets.UTF_8.name())
+            val rows = mutableListOf<String>()
+            var row = mutableListOf<String>()
+            var cellType = ""
+            var cellValue = ""
+            var inValue = false
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    XmlPullParser.START_TAG -> when (parser.name) {
+                        "row" -> row = mutableListOf()
+                        "c" -> {
+                            cellType = parser.getAttributeValue(null, "t").orEmpty()
+                            cellValue = ""
+                        }
+                        "v", "t" -> if (cellType == "inlineStr" || parser.name == "v") inValue = true
+                    }
+                    XmlPullParser.TEXT -> if (inValue) cellValue += parser.text
+                    XmlPullParser.END_TAG -> when (parser.name) {
+                        "v", "t" -> inValue = false
+                        "c" -> {
+                            val value = if (cellType == "s") shared.getOrNull(cellValue.toIntOrNull() ?: -1).orEmpty() else cellValue
+                            row.add(value)
+                            cellType = ""
+                            cellValue = ""
+                        }
+                        "row" -> if (row.any { it.isNotBlank() }) rows.add(row.joinToString("\t"))
+                    }
+                }
+                event = parser.next()
+            }
+            if (rows.isEmpty()) "" else "Sheet " + (sheetIndex + 1) + "\n" + rows.joinToString("\n")
+        }.filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
     private fun appendText(
         context: Context,
         target: PDDocument,
         uri: Uri,
         name: String,
-        csv: Boolean,
+        extension: String,
         pageSize: String,
         landscape: Boolean,
         marginOption: Int
     ) {
-        val content = context.contentResolver.openInputStream(uri)
-            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            ?: throw IllegalStateException("Dokumen '$name' tidak dapat dibaca.")
-        require(content.isNotBlank()) { "Dokumen '$name' kosong." }
+        val content = when (extension) {
+            "docx", "xlsx", "pptx" -> extractOfficeText(context, uri, extension, name)
+            "rtf" -> extractRtfText(context, uri, name)
+            else -> context.contentResolver.openInputStream(uri)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Dokumen '$name' tidak dapat dibaca.")
+        }
+        require(content.isNotBlank()) { "Dokumen '$name' kosong atau tidak memiliki teks yang dapat diekstrak." }
         require(content.length <= 2_000_000) { "Dokumen '$name' terlalu besar untuk konversi teks." }
         val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val pageBox = pageRectangle(pageSize, landscape)
@@ -330,8 +488,8 @@ object PdfCreateEngine {
         val usableWidth = pageBox.width - margin * 2
         val maxChars = (usableWidth / 5.4f).toInt().coerceIn(30, 150)
         val wrapped = normalized.lines().flatMap { line ->
-            if (csv) line.replace(",", "  |  ").chunked(maxChars)
-            else if (line.isEmpty()) listOf("") else line.chunked(maxChars)
+            val displayLine = if (extension == "csv" || extension == "xlsx") line.replace("\t", "  |  ") else line
+            if (displayLine.isEmpty()) listOf("") else displayLine.chunked(maxChars)
         }
         var cursor = 0
         val linesPerPage = ((pageBox.height - margin * 2) / LINE_HEIGHT).toInt().coerceAtLeast(1)
