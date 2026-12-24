@@ -52,6 +52,14 @@ fun PdfCreateTool() {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
         if (selected.isNotEmpty()) {
+            selected.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
             val additions = selected.filter { it !in files }
             if (files.size + additions.size > 50) error = "Maksimal 50 file dalam satu proses."
             else {
