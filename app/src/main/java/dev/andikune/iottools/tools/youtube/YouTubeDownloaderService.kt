@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Build
 import android.net.Uri
 import android.widget.Toast
 import dev.andikune.iottools.tools.common.MediaStoreSaver
@@ -651,11 +652,14 @@ object YouTubeDownloaderService {
             buffer.clear()
             val size = extractor.readSampleData(buffer, 0)
             if (size < 0) break
-            info.offset = 0
-            info.size = size
-            info.presentationTimeUs = extractor.sampleTime
-            info.flags = extractor.sampleFlags
-            muxer.writeSampleData(outputTrack, buffer, info)
+            val sampleFlags = extractor.sampleFlags
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) == 0) {
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = extractor.sampleTime
+                info.flags = sampleFlags.toCodecBufferFlags()
+                muxer.writeSampleData(outputTrack, buffer, info)
+            }
             extractor.advance()
         }
         extractor.unselectTrack(trackIndex)
@@ -691,4 +695,18 @@ object YouTubeDownloaderService {
         runCatching { context.startActivity(Intent.createChooser(shareIntent, "Bagikan Video YouTube")) }
             .onFailure { Toast.makeText(context, "Gagal membagikan link: " + it.message, Toast.LENGTH_SHORT).show() }
     }
+}
+
+
+private fun Int.toCodecBufferFlags(): Int {
+    var flags = 0
+    if ((this and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+        flags = flags or android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        (this and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0
+    ) {
+        flags = flags or android.media.MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+    }
+    return flags
 }
