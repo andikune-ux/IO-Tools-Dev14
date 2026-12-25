@@ -51,6 +51,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URLEncoder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -58,6 +59,25 @@ import java.util.zip.ZipOutputStream
 private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "", val category: String = "")
 private data class InkStroke(val points: List<Offset>)
 private data class PendingIconExport(val name: String, val mime: String, val text: String, val bytes: ByteArray?)
+
+private fun svgViewBox(source: String): String {
+    Regex("""\bviewBox\s*=\s*["']([^"']+)["']""").find(source)?.groupValues?.get(1)?.let { return it }
+    val width = Regex("""\bwidth\s*=\s*["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
+    val height = Regex("""\bheight\s*=\s*["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
+    return "0 0 " + (width ?: 24f) + " " + (height ?: 24f)
+}
+
+private fun svgSymbol(source: String, symbolId: String): String {
+    val safeId = symbolId.replace(Regex("[^A-Za-z0-9_.-]"), "-")
+    val body = source.substringAfter('>').substringBeforeLast("</svg>", source)
+    return "<symbol id=\"" + safeId + "\" viewBox=\"" + svgViewBox(source) + "\">" + body + "</symbol>"
+}
+
+private fun iconCacheFile(context: Context, id: String): File {
+    val directory = File(context.filesDir, "icon_studio_cache")
+    if (!directory.exists()) directory.mkdirs()
+    return File(directory, id.replace(Regex("[^A-Za-z0-9_.-]"), "_") + ".svg")
+}
 
 @Composable
 private fun IconSvgPreview(source: String, modifier: Modifier = Modifier) {
@@ -249,7 +269,8 @@ fun IconStudioScreen() {
         while (recentIds.size > 30) recentIds.removeAt(recentIds.lastIndex)
         persistRecent()
         scope.launch {
-            val cached = prefs.getString("svg_cache_" + icon.id, null).orEmpty()
+            val cacheFile = iconCacheFile(context, icon.id)
+            val cached = withContext(Dispatchers.IO) { runCatching { if (cacheFile.exists()) cacheFile.readText() else "" }.getOrDefault("") }
             val loadedSvg = withContext(Dispatchers.IO) {
                 if (offlineMode) cached else runCatching {
                     iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + icon.prefix + "/" + icon.name + ".svg").build()).execute().use {
@@ -260,7 +281,7 @@ fun IconStudioScreen() {
             }
             if (token == iconLoadToken && selected?.id == icon.id) {
                 svg = loadedSvg
-                if (loadedSvg.isNotBlank()) prefs.edit().putString("svg_cache_" + icon.id, loadedSvg).apply()
+                if (loadedSvg.isNotBlank()) withContext(Dispatchers.IO) { runCatching { cacheFile.writeText(loadedSvg) } }
                 if (loadedSvg.isBlank()) notice = "Ikon belum tersimpan untuk mode offline. Hubungkan internet lalu buka ikon ini sekali."
             }
             // Cari ikon terkait secara global, bukan hanya di koleksi yang sama.
@@ -298,13 +319,25 @@ fun IconStudioScreen() {
         prefs.getString("shared_draw", null)?.let { encoded ->
             runCatching {
                 val raw = String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
-                strokes.clear()
-                raw.split(";").filter { it.isNotBlank() }.forEach { stroke ->
+                val versioned = raw.startsWith("v2:")
+                val payload = if (versioned) raw.removePrefix("v2:") else raw
+                val restored = payload.split(";").filter { it.isNotBlank() }.mapNotNull { stroke ->
                     val points = stroke.split(",").mapNotNull { pair ->
                         val xy = pair.split(":")
                         if (xy.size != 2) null else runCatching { Offset(xy[0].toFloat(), xy[1].toFloat()) }.getOrNull()
                     }
-                    if (points.isNotEmpty()) strokes.add(InkStroke(points))
+                    points.takeIf { it.isNotEmpty() }
+                }
+                strokes.clear()
+                if (versioned) restored.forEach { strokes.add(InkStroke(it)) }
+                else {
+                    val allPoints = restored.flatten()
+                    if (allPoints.isNotEmpty()) {
+                        val minX = allPoints.minOf { it.x }; val maxX = allPoints.maxOf { it.x }
+                        val minY = allPoints.minOf { it.y }; val maxY = allPoints.maxOf { it.y }
+                        val scale = 980f / maxOf(1f, maxOf(maxX - minX, maxY - minY))
+                        restored.forEach { points -> strokes.add(InkStroke(points.map { Offset(10f + (it.x - minX) * scale, 10f + (it.y - minY) * scale) })) }
+                    }
                 }
             }
             prefs.edit().remove("shared_draw").apply()
@@ -324,10 +357,10 @@ fun IconStudioScreen() {
         }
         val token = ++requestToken
         val sketchSnapshot = strokes.toList()
-        val candidates = results.take(200)
+        val candidates = results.toList()
         scope.launch {
             loading = true
-            notice = "Mencocokkan sketsa dengan ikon yang sudah dimuat…"
+            notice = "Mencocokkan " + candidates.size + " hasil pencarian global…"
             val ranked = withContext(Dispatchers.IO) {
                 val drawing = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
                 val canvas = NativeCanvas(drawing)
@@ -365,29 +398,36 @@ fun IconStudioScreen() {
                 }
                 val queryMask = mask(drawing)
                 drawing.recycle()
-                candidates.mapNotNull { item ->
-                    runCatching {
-                        val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
-                            if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
-                            it.body?.string().orEmpty()
+                coroutineScope {
+                    candidates.map { item ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
+                                    if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
+                                    it.body?.string().orEmpty()
+                                }
+                                val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                                try {
+                                    SVG.getFromString(raw.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(iconBitmap))
+                                    val iconMask = mask(iconBitmap)
+                                    var intersection = 0
+                                    var union = 0
+                                    for (i in queryMask.indices) {
+                                        if (queryMask[i] || iconMask[i]) union++
+                                        if (queryMask[i] && iconMask[i]) intersection++
+                                    }
+                                    item to if (union == 0) 0f else intersection.toFloat() / union
+                                } finally {
+                                    iconBitmap.recycle()
+                                }
+                            }.getOrNull()
                         }
-                        val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-                        SVG.getFromString(raw.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(iconBitmap))
-                        val iconMask = mask(iconBitmap)
-                        iconBitmap.recycle()
-                        var intersection = 0
-                        var union = 0
-                        for (i in queryMask.indices) {
-                            if (queryMask[i] || iconMask[i]) union++
-                            if (queryMask[i] && iconMask[i]) intersection++
-                        }
-                        item to if (union == 0) 0f else intersection.toFloat() / union
-                    }.getOrNull()
-                }.sortedByDescending { it.second }
+                    }.awaitAll().filterNotNull().sortedByDescending { it.second }
+                }
             }
             if (token == requestToken) {
                 results = ranked.map { it.first }
-                notice = "Pencocokan visual membandingkan hingga 200 kandidat dari hasil pencarian global yang telah dimuat. Gunakan kata kunci untuk memperluas kumpulan kandidat."
+                notice = "Pencocokan visual selesai: " + ranked.size + " dari " + candidates.size + " ikon hasil pencarian global berhasil dibandingkan."
                 loading = false
             }
         }
@@ -420,15 +460,19 @@ fun IconStudioScreen() {
         Text("Area sketsa", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFF8F8F5)).border(1.dp, Color(0xFF394252), RoundedCornerShape(15.dp))) {
             Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
-                detectDragGestures(onDragStart = { strokes.add(InkStroke(listOf(it))); redo.clear() }, onDrag = { change, _ ->
+                val canvasWidth = size.width.coerceAtLeast(1)
+                val canvasHeight = size.height.coerceAtLeast(1)
+                fun normalized(point: Offset) = Offset(point.x / canvasWidth * 1000f, point.y / canvasHeight * 1000f)
+                detectDragGestures(onDragStart = { strokes.add(InkStroke(listOf(normalized(it)))); redo.clear() }, onDrag = { change, _ ->
                     change.consume()
-                    if (strokes.isNotEmpty()) { val last = strokes.last(); strokes[strokes.lastIndex] = last.copy(points = last.points + change.position) }
+                    if (strokes.isNotEmpty()) { val last = strokes.last(); strokes[strokes.lastIndex] = last.copy(points = last.points + normalized(change.position)) }
                 })
             }) {
-                strokes.forEach { s ->
-                    if (s.points.size == 1) drawCircle(Color(0xFF202632), 3.dp.toPx(), s.points.first())
+                strokes.forEach { stroke ->
+                    val mapped = stroke.points.map { Offset(it.x / 1000f * size.width, it.y / 1000f * size.height) }
+                    if (mapped.size == 1) drawCircle(Color(0xFF202632), 3.dp.toPx(), mapped.first())
                     else {
-                        val path = Path().apply { moveTo(s.points.first().x, s.points.first().y); s.points.drop(1).forEach { lineTo(it.x, it.y) } }
+                        val path = Path().apply { moveTo(mapped.first().x, mapped.first().y); mapped.drop(1).forEach { lineTo(it.x, it.y) } }
                         drawPath(path, Color(0xFF202632), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = StrokeCap.Round))
                     }
                 }
@@ -445,7 +489,7 @@ fun IconStudioScreen() {
                 Icon(Icons.Default.Draw, null); Spacer(Modifier.width(5.dp)); Text("Cari ikon")
             }
             OutlinedButton(onClick = {
-                val payload = strokes.joinToString(";") { stroke -> stroke.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }
+                val payload = "v2:" + strokes.joinToString(";") { stroke -> stroke.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }
                 val encoded = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
                 share("Pulihkan sketsa Icon Studio: iottools://icon-studio?draw=" + encoded)
             }) { Icon(Icons.Default.Share, "Bagikan sketsa") }
@@ -591,7 +635,7 @@ fun IconStudioScreen() {
                         }
                         export("io-icon-font.svg", "image/svg+xml", fontSvg)
                     }
-                }, modifier = Modifier.weight(1f)) { Text("Icon Font") }
+                }, modifier = Modifier.weight(1f)) { Text("SVG Font (lama)") }
             }
         }
     }
@@ -623,21 +667,29 @@ fun IconStudioScreen() {
                     val colored = svg.replace("currentColor", color)
                     when (format) {
                         "SVG" -> export(item.name + ".svg", "image/svg+xml", colored)
-                        "Symbol" -> export(item.name + "-symbol.svg", "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"><symbol id=\"" + item.name + "\" viewBox=\"0 0 24 24\">" + colored.substringAfter('>').substringBeforeLast("</svg>") + "</symbol></svg>")
+                        "Symbol" -> export(item.name + "-symbol.svg", "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\">" + svgSymbol(colored, item.name) + "</svg>")
                         "PNG", "JPG" -> runCatching {
                             val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
                             val canvas = NativeCanvas(bitmap)
                             if (format == "JPG") canvas.drawColor(android.graphics.Color.WHITE)
                             SVG.getFromString(colored).renderToCanvas(canvas)
                             val stream = ByteArrayOutputStream()
-                            bitmap.compress(if (format == "JPG") Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 95, stream)
-                            export(item.name + if (format == "JPG") ".jpg" else ".png", if (format == "JPG") "image/jpeg" else "image/png", bytes = stream.toByteArray())
+                            try {
+                                bitmap.compress(if (format == "JPG") Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 95, stream)
+                                export(item.name + if (format == "JPG") ".jpg" else ".png", if (format == "JPG") "image/jpeg" else "image/png", bytes = stream.toByteArray())
+                            } finally {
+                                bitmap.recycle()
+                                stream.close()
+                            }
                         }.onFailure { Toast.makeText(context, "Konversi gagal", Toast.LENGTH_SHORT).show() }
                         "Data URL" -> {
                             val data = "data:image/svg+xml;base64," + Base64.encodeToString(colored.toByteArray(), Base64.NO_WRAP)
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Data URL", data))
+                            export(item.name + "-data-url.txt", "text/plain", data)
                         }
-                        "CSS" -> export(item.name + ".css", "text/css", ".icon-" + item.name.replace('-', '_') + " { mask: url('data:image/svg+xml," + URLEncoder.encode(colored, "UTF-8") + "') center/contain no-repeat; }")
+                        "CSS" -> {
+                            val data = "data:image/svg+xml;base64," + Base64.encodeToString(colored.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                            export(item.name + ".css", "text/css", ".icon-" + item.name.replace('-', '_') + " { display:inline-block; width:1em; height:1em; background-color:currentColor; mask: url('" + data + "') center/contain no-repeat; -webkit-mask: url('" + data + "') center/contain no-repeat; }")
+                        }
                         else -> {
                             val quotedSvg = JSONObject.quote(colored)
                             val snippet = when (format) {
