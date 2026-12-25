@@ -57,7 +57,6 @@ fun PdfTools(initialSubTool: Int = 5) {
     var numberStart by remember { mutableStateOf("0") }
     var numberEnd by remember { mutableStateOf("9999") }
     var recoveryProgress by remember { mutableStateOf("") }
-    var recoveryDone by remember { mutableIntStateOf(0) }
     var recoveryTotal by remember { mutableIntStateOf(0) }
     var recoveryStartedAt by remember { mutableStateOf(0L) }
     var recoveryElapsedMs by remember { mutableStateOf(0L) }
@@ -77,6 +76,9 @@ fun PdfTools(initialSubTool: Int = 5) {
             selectedUri = uri
             status = null
             error = null
+            recoveredPassword = null
+            recoveryProgress = ""
+            recoveryTotal = 0
             lastOutputs = emptyList()
         }
     }
@@ -219,7 +221,7 @@ fun PdfTools(initialSubTool: Int = 5) {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
@@ -330,18 +332,17 @@ fun PdfTools(initialSubTool: Int = 5) {
                     Spacer(modifier = Modifier.height(14.dp))
                     CyberButton(
                         text = if (busy) "MENCARI PASSWORD..." else "MULAI PEMULIHAN",
-                        enabled = !busy && selectedUri != null && (recoveryMode == 1 || wordlistUri != null),
+                        enabled = !busy && selectedUri != null && (recoveryMode != 1 || wordlistUri != null),
                         onClick = {
                             val uri = selectedUri ?: return@CyberButton
                             recoveredPassword = null
                             recoveryProgress = "0 / 0"
-                            recoveryDone = 0
                             recoveryTotal = 0
                             recoveryStartedAt = System.currentTimeMillis()
                             recoveryElapsedMs = 0L
                             runOperation {
                                 val candidates = when (recoveryMode) {
-                                    0 -> buildBirthdayCandidates()
+                                    0 -> withContext(Dispatchers.Default) { buildBirthdayCandidates() }
                                     1 -> {
                                         val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
                                         withContext(Dispatchers.IO) {
@@ -369,7 +370,6 @@ fun PdfTools(initialSubTool: Int = 5) {
                                     candidates,
                                     "${outputBase(uri)}_unlocked.pdf"
                                 ) { done, total ->
-                                    recoveryDone = done
                                     recoveryTotal = total
                                     recoveryProgress = "$done / $total"
                                 }
