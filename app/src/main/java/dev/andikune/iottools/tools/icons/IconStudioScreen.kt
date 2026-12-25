@@ -41,6 +41,7 @@ import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -51,7 +52,8 @@ import java.util.zip.ZipOutputStream
 
 private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "")
 private data class InkStroke(val points: List<Offset>)
-private val iconClient by lazy { OkHttpClient() }
+private data class PendingIconExport(val name: String, val mime: String, val text: String, val bytes: ByteArray?)
+private val iconClient by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
 
 @Composable
 fun IconStudioScreen() {
@@ -62,6 +64,9 @@ fun IconStudioScreen() {
     var selected by remember { mutableStateOf<IconResult?>(null) }
     var svg by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var requestToken by remember { mutableStateOf(0) }
+    var iconLoadToken by remember { mutableStateOf(0) }
+    var matchAfterCatalog by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf("Semua") }
     val strokes = remember { mutableStateListOf<InkStroke>() }
@@ -69,17 +74,20 @@ fun IconStudioScreen() {
     val bag = remember { mutableStateListOf<IconResult>() }
     val prefs = remember { context.getSharedPreferences("icon_studio", Context.MODE_PRIVATE) }
     val favorites = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet()) } }
-    var fileText by remember { mutableStateOf("") }
-    var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var fileMime by remember { mutableStateOf("image/svg+xml") }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(fileMime)) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(fileBytes ?: fileText.toByteArray()) }
+    var pendingExport by remember { mutableStateOf<PendingIconExport?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val pending = pendingExport
+        if (uri != null && pending != null) runCatching {
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Lokasi penyimpanan tidak dapat dibuka")
+            output.use { it.write(pending.bytes ?: pending.text.toByteArray(Charsets.UTF_8)) }
             Toast.makeText(context, "File disimpan", Toast.LENGTH_SHORT).show()
-        }.onFailure { Toast.makeText(context, "Gagal menyimpan file", Toast.LENGTH_SHORT).show() }
+        }.onFailure { Toast.makeText(context, "Gagal menyimpan: " + (it.message ?: "kesalahan file"), Toast.LENGTH_LONG).show() }
+        pendingExport = null
     }
+    LaunchedEffect(pendingExport) { pendingExport?.let { save.launch(it.name) } }
     fun export(name: String, mime: String, text: String = "", bytes: ByteArray? = null) {
-        fileText = text; fileBytes = bytes; fileMime = mime; save.launch(name)
+        pendingExport = PendingIconExport(name, mime, text, bytes)
     }
     fun share(text: String) {
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -103,32 +111,43 @@ fun IconStudioScreen() {
 
     fun loadCatalog() {
         if (loading) return
+        val token = ++requestToken
         scope.launch {
             loading = true
             notice = "Memuat katalog ikon awal…"
             val response = withContext(Dispatchers.IO) {
                 runCatching {
                     val catalog = linkedMapOf<String, IconResult>()
-                    // Ambil beberapa kelompok populer agar katalog bisa dijelajahi tanpa kata kunci.
+                    var failedQueries = 0
+                    // Kegagalan satu kata kunci tidak boleh menggagalkan seluruh katalog.
                     listOf("home", "user", "settings", "arrow", "camera", "file").forEach { term ->
-                        val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=40"
-                        iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
-                            if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
-                            val root = JSONObject(r.body?.string().orEmpty())
-                            parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { icon -> if (!catalog.containsKey(icon.id)) catalog[icon.id] = icon }
-                        }
+                        runCatching {
+                            val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=40"
+                            iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
+                                if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                                val root = JSONObject(r.body?.string().orEmpty())
+                                parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { icon ->
+                                    if (!catalog.containsKey(icon.id)) catalog[icon.id] = icon
+                                }
+                            }
+                        }.onFailure { failedQueries++ }
                     }
-                    catalog.values.toList()
+                    if (catalog.isEmpty()) throw IllegalStateException("Katalog tidak dapat dimuat. Periksa koneksi lalu coba lagi.")
+                    catalog.values.toList() to failedQueries
                 }
             }
-            val loaded = response.getOrNull().orEmpty()
-            if (loaded.isNotEmpty()) {
-                results = loaded
-                notice = "Katalog awal dimuat • " + loaded.size + " ikon. Cari kata kunci untuk hasil yang lebih spesifik."
-            } else {
-                notice = "Katalog gagal dimuat: " + (response.exceptionOrNull()?.message ?: "periksa koneksi") + ". Tekan Coba lagi."
+            if (token == requestToken) {
+                val loaded = response.getOrNull()?.first.orEmpty()
+                if (loaded.isNotEmpty()) {
+                    results = loaded
+                    val failed = response.getOrNull()?.second ?: 0
+                    notice = "Katalog awal dimuat • " + loaded.size + " ikon" +
+                        if (failed > 0) " (sebagian sumber tidak merespons)." else ". Cari kata kunci untuk hasil lebih spesifik."
+                } else {
+                    notice = "Katalog gagal dimuat: " + (response.exceptionOrNull()?.message ?: "periksa koneksi") + ". Tekan Coba lagi."
+                }
+                loading = false
             }
-            loading = false
         }
     }
 
@@ -137,6 +156,7 @@ fun IconStudioScreen() {
             loadCatalog()
             return
         }
+        val token = ++requestToken
         scope.launch {
             loading = true
             notice = "Mencari ikon…"
@@ -150,19 +170,23 @@ fun IconStudioScreen() {
                     }
                 }
             }
-            if (response.isSuccess) {
-                results = response.getOrNull().orEmpty()
-                notice = if (results.isEmpty()) "Ikon tidak ditemukan. Coba kata kunci lain." else results.size.toString() + " ikon ditemukan."
-            } else {
-                notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
+            if (token == requestToken) {
+                if (response.isSuccess) {
+                    results = response.getOrNull().orEmpty()
+                    notice = if (results.isEmpty()) "Ikon tidak ditemukan. Coba kata kunci lain." else results.size.toString() + " ikon ditemukan."
+                } else {
+                    notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
+                }
+                loading = false
             }
-            loading = false
         }
     }
     fun openIcon(icon: IconResult) {
-        selected = icon; svg = ""
+        val token = ++iconLoadToken
+        selected = icon
+        svg = ""
         scope.launch {
-            svg = withContext(Dispatchers.IO) {
+            val loadedSvg = withContext(Dispatchers.IO) {
                 runCatching {
                     iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + icon.prefix + "/" + icon.name + ".svg").build()).execute().use {
                         if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
@@ -170,6 +194,7 @@ fun IconStudioScreen() {
                     }
                 }.getOrDefault("")
             }
+            if (token == iconLoadToken && selected?.id == icon.id) svg = loadedSvg
         }
     }
 
@@ -177,11 +202,17 @@ fun IconStudioScreen() {
 
     fun matchSketch() {
         if (strokes.isEmpty()) { search(query); return }
-        if (results.isEmpty()) { notice = "Cari kata kunci terlebih dahulu untuk memuat kumpulan ikon kandidat."; return }
+        if (results.isEmpty()) {
+            matchAfterCatalog = true
+            if (!loading) loadCatalog() else notice = "Katalog sedang dimuat. Pencocokan sketsa akan berjalan otomatis setelah katalog siap."
+            return
+        }
+        val token = ++requestToken
+        val sketchSnapshot = strokes.toList()
+        val candidates = results.take(48)
         scope.launch {
             loading = true
             notice = "Mencocokkan sketsa dengan ikon yang sudah dimuat…"
-            val candidates = results.take(48)
             val ranked = withContext(Dispatchers.IO) {
                 val drawing = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
                 val canvas = NativeCanvas(drawing)
@@ -192,12 +223,12 @@ fun IconStudioScreen() {
                     strokeJoin = android.graphics.Paint.Join.ROUND
                     style = android.graphics.Paint.Style.STROKE
                 }
-                val all = strokes.flatMap { it.points }
+                val all = sketchSnapshot.flatMap { it.points }
                 if (all.isNotEmpty()) {
                     val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
                     val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
                     val scale = 38f / maxOf(1f, maxOf(maxX - minX, maxY - minY))
-                    strokes.forEach { stroke ->
+                    sketchSnapshot.forEach { stroke ->
                         if (stroke.points.size == 1) {
                             val p = stroke.points.first()
                             canvas.drawPoint(5f + (p.x - minX) * scale, 5f + (p.y - minY) * scale, paint)
@@ -237,9 +268,18 @@ fun IconStudioScreen() {
                     }.getOrNull()
                 }.sortedByDescending { it.second }
             }
-            results = ranked.map { it.first }
-            notice = "Hasil visual dibandingkan dari " + ranked.size + " ikon yang telah dimuat. Cari kata kunci lain untuk mengganti kumpulan kandidat."
-            loading = false
+            if (token == requestToken) {
+                results = ranked.map { it.first }
+                notice = "Hasil visual dibandingkan dari " + ranked.size + " ikon yang telah dimuat. Cari kata kunci lain untuk mengganti kumpulan kandidat."
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(loading, results, matchAfterCatalog) {
+        if (!loading && matchAfterCatalog && results.isNotEmpty()) {
+            matchAfterCatalog = false
+            matchSketch()
         }
     }
 
