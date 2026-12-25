@@ -49,6 +49,11 @@ fun PdfTools() {
     var userPassword by remember { mutableStateOf("") }
     var ownerPassword by remember { mutableStateOf("") }
     var compressProfile by remember { mutableIntStateOf(1) }
+    var wordlistUri by remember { mutableStateOf<Uri?>(null) }
+    var recoveryMode by remember { mutableIntStateOf(0) }
+    var numberStart by remember { mutableStateOf("0") }
+    var numberEnd by remember { mutableStateOf("9999") }
+    var recoveryProgress by remember { mutableStateOf("") }
 
     val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -56,6 +61,13 @@ fun PdfTools() {
             status = null
             error = null
             lastOutputs = emptyList()
+        }
+    }
+    val wordlistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            wordlistUri = uri
+            status = null
+            error = null
         }
     }
     val mergePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -128,7 +140,8 @@ fun PdfTools() {
         1 to ("Pisah" to Icons.Default.CallSplit),
         2 to ("Putar" to Icons.Default.RotateRight),
         3 to ("Kunci" to Icons.Default.Lock),
-        4 to ("Kompres" to Icons.Default.Compress)
+        4 to ("Kompres" to Icons.Default.Compress),
+        6 to ("Pulihkan" to Icons.Default.LockOpen)
     )
 
     LazyColumn(
@@ -171,8 +184,108 @@ fun PdfTools() {
         }
 
         item {
-            CyberCard(borderColor = if (activeSubTool == 3) AccentAmber else SlateBorder) {
-                if (activeSubTool == 5) {
+            CyberCard(borderColor = if (activeSubTool == 3 || activeSubTool == 6) AccentAmber else SlateBorder) {
+                if (activeSubTool == 6) {
+                    Text("Pulihkan Password PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Cari password PDF secara lokal menggunakan wordlist atau rentang angka. Hasil yang berhasil akan disimpan sebagai PDF tanpa password.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CyberSecondaryButton(
+                        text = if (selectedUri == null) "PILIH PDF TERKUNCI" else sourceName(selectedUri),
+                        onClick = { if (!busy) singlePicker.launch(arrayOf("application/pdf")) }
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = recoveryMode == 0,
+                            onClick = { recoveryMode = 0; recoveryProgress = "" },
+                            label = { Text("Wordlist") }
+                        )
+                        FilterChip(
+                            selected = recoveryMode == 1,
+                            onClick = { recoveryMode = 1; recoveryProgress = "" },
+                            label = { Text("Rentang angka") }
+                        )
+                    }
+                    if (recoveryMode == 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CyberSecondaryButton(
+                            text = if (wordlistUri == null) "PILIH WORDLIST (.TXT)" else sourceName(wordlistUri),
+                            onClick = { if (!busy) wordlistPicker.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) }
+                        )
+                        Text(
+                            "Satu kandidat password per baris. Proses dibatasi maksimal 100.000 kandidat.",
+                            color = TextSecondary,
+                            fontSize = 10.sp
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CyberTextField(
+                            value = numberStart,
+                            onValueChange = { numberStart = it.filter(Char::isDigit).take(9) },
+                            label = "Angka awal",
+                            placeholder = "0"
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CyberTextField(
+                            value = numberEnd,
+                            onValueChange = { numberEnd = it.filter(Char::isDigit).take(9) },
+                            label = "Angka akhir",
+                            placeholder = "9999"
+                        )
+                        Text(
+                            "Mencoba angka berurutan dengan nol di depan sesuai panjang angka awal.",
+                            color = TextSecondary,
+                            fontSize = 10.sp
+                        )
+                    }
+                    if (recoveryProgress.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Percobaan: $recoveryProgress", color = AccentCyan, fontSize = 11.sp)
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    CyberButton(
+                        text = if (busy) "MENCARI PASSWORD..." else "MULAI PEMULIHAN",
+                        enabled = !busy && selectedUri != null && (recoveryMode == 1 || wordlistUri != null),
+                        onClick = {
+                            val uri = selectedUri ?: return@CyberButton
+                            runOperation {
+                                val candidates = if (recoveryMode == 0) {
+                                    val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
+                                    withContext(Dispatchers.IO) {
+                                        context.contentResolver.openInputStream(listUri)?.bufferedReader()?.useLines { lines ->
+                                            lines.map { it.trimEnd('\\r') }.take(100_000).toList()
+                                        } ?: throw IllegalStateException("Wordlist tidak dapat dibaca.")
+                                    }
+                                } else {
+                                    val start = numberStart.toLongOrNull()
+                                        ?: throw IllegalArgumentException("Angka awal tidak valid.")
+                                    val end = numberEnd.toLongOrNull()
+                                        ?: throw IllegalArgumentException("Angka akhir tidak valid.")
+                                    if (start < 0 || end < start || end - start >= 100_000) {
+                                        throw IllegalArgumentException("Rentang harus berurutan dan maksimal 100.000 kandidat.")
+                                    }
+                                    val width = numberStart.length
+                                    (start..end).map { it.toString().padStart(width, '0') }
+                                }
+                                val result = PdfEngine.recoverPassword(
+                                    context,
+                                    uri,
+                                    candidates,
+                                    "${outputBase(uri)}_unlocked.pdf"
+                                ) { done, total ->
+                                    recoveryProgress = "$done / $total"
+                                }
+                                status = "Password ditemukan: ${if (result.second.isEmpty()) "(kosong)" else result.second} · ${result.third} percobaan."
+                                listOf(result.first)
+                            }
+                        }
+                    )
+                } else if (activeSubTool == 5) {
                     PdfCreateTool()
                 } else if (activeSubTool == 0) {
                     Text("Gabungkan PDF", color = TextPrimary, fontWeight = FontWeight.Bold)
