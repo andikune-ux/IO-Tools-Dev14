@@ -61,7 +61,24 @@ jobs:
         with:
           gradle-version: "9.3.1"
       - name: Run Android Lint
-        run: gradle lint --no-configuration-cache --stacktrace
+        shell: bash
+        run: |
+          set +e
+          gradle lint --no-configuration-cache --stacktrace
+          LINT_STATUS=$?
+          set -e
+          if [[ "$LINT_STATUS" -ne 0 ]]; then
+            REPORT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+            if [[ -f "$REPORT" ]]; then
+              echo "::group::Full Android Lint report"
+              cat "$REPORT"
+              echo "::endgroup::"
+            else
+              echo "::warning::Lint text report was not found at the expected path."
+              find app/build/intermediates -type f -iname '*lint*' -print | head -100
+            fi
+          fi
+          exit "$LINT_STATUS"
 
   build:
     name: Build APK
