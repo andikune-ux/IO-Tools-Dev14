@@ -127,6 +127,11 @@ fun IconStudioScreen() {
         }
 
     fun loadCatalog() {
+        if (offlineMode) {
+            results = (decodeIds("cached_results") + decodeIds("recent_ids") + decodeIds("bag_ids") + decodeIds("favorites")).distinctBy { it.id }
+            notice = if (results.isEmpty()) "Belum ada ikon tersimpan untuk mode offline." else "Mode offline • " + results.size + " ikon tersimpan tersedia."
+            return
+        }
         if (loading) return
         val token = ++requestToken
         scope.launch {
@@ -164,6 +169,7 @@ fun IconStudioScreen() {
                 val loaded = response.getOrNull()?.first.orEmpty()
                 if (loaded.isNotEmpty()) {
                     results = loaded
+                    prefs.edit().putStringSet("cached_results", loaded.map { it.id }.toSet()).apply()
                     val failed = response.getOrNull()?.second ?: 0
                     notice = "Katalog awal dimuat • " + loaded.size + " ikon" +
                         if (failed > 0) " (sebagian sumber tidak merespons)." else ". Cari kata kunci untuk hasil lebih spesifik."
@@ -176,6 +182,12 @@ fun IconStudioScreen() {
     }
 
     fun search(term: String) {
+        if (offlineMode) {
+            val cached = (decodeIds("cached_results") + decodeIds("recent_ids") + decodeIds("bag_ids") + decodeIds("favorites")).distinctBy { it.id }
+            results = cached.filter { (it.name + " " + it.prefix).contains(term, true) }
+            notice = if (results.isEmpty()) "Ikon tidak ditemukan di cache offline." else results.size.toString() + " ikon ditemukan di cache offline."
+            return
+        }
         if (term.isBlank()) {
             loadCatalog()
             return
@@ -198,7 +210,8 @@ fun IconStudioScreen() {
             if (token == requestToken) {
                 if (response.isSuccess) {
                     results = response.getOrNull().orEmpty()
-                    notice = if (results.isEmpty()) "Ikon tidak ditemukan. Coba kata kunci lain." else results.size.toString() + " ikon ditemukan."
+                    prefs.edit().putStringSet("cached_results", results.map { it.id }.toSet()).apply()
+                    notice = if (results.isEmpty()) "Ikon tidak ditemukan. Coba kata kunci lain." else results.size.toString() + " ikon ditemukan lintas koleksi."
                 } else {
                     notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
                 }
@@ -277,7 +290,10 @@ fun IconStudioScreen() {
             }
             prefs.edit().remove("shared_draw").apply()
         }
-        if (results.isEmpty()) loadCatalog()
+        if (offlineMode) {
+            results = (decodeIds("cached_results") + decodeIds("recent_ids") + decodeIds("bag_ids") + decodeIds("favorites")).distinctBy { it.id }
+            notice = "Mode offline • " + results.size + " ikon tersimpan tersedia."
+        } else if (results.isEmpty()) loadCatalog()
     }
 
     fun matchSketch() {
@@ -420,7 +436,13 @@ fun IconStudioScreen() {
             FilterChip(selected = offlineMode, onClick = {
                 offlineMode = !offlineMode
                 prefs.edit().putBoolean("offline_mode", offlineMode).apply()
-                notice = if (offlineMode) "Mode offline aktif: ikon yang pernah dibuka dan data tersimpan dapat digunakan." else "Mode online aktif."
+                if (offlineMode) {
+                    results = (decodeIds("cached_results") + decodeIds("recent_ids") + decodeIds("bag_ids") + decodeIds("favorites")).distinctBy { it.id }
+                    notice = "Mode offline aktif • " + results.size + " ikon tersimpan tersedia."
+                } else {
+                    notice = "Mode online aktif."
+                    if (query.isNotBlank()) search(query) else loadCatalog()
+                }
             }, label = { Text(if (offlineMode) "Offline aktif" else "Offline", fontSize = 10.sp) })
         }
         Text("Kategori koleksi • pilih lebih dari satu", color = Color(0xFF9AA6B7), fontSize = 9.sp)
