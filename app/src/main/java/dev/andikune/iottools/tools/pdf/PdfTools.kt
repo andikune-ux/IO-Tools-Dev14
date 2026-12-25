@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 fun PdfTools() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var activeSubTool by remember { mutableIntStateOf(0) }
+    var activeSubTool by remember { mutableIntStateOf(5) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     val mergeUris = remember { mutableStateListOf<Uri>() }
     var busy by remember { mutableStateOf(false) }
@@ -121,13 +121,14 @@ fun PdfTools() {
         }
     }
 
+    // Urutan tampilan berbeda dari indeks operasi agar logika fitur tetap stabil.
     val subtools = listOf(
-        "Gabung" to Icons.Default.CallMerge,
-        "Pisah" to Icons.Default.CallSplit,
-        "Putar" to Icons.Default.RotateRight,
-        "Kunci" to Icons.Default.Lock,
-        "Kompres" to Icons.Default.Compress,
-        "Buat" to Icons.Default.PictureAsPdf
+        5 to ("Buat" to Icons.Default.PictureAsPdf),
+        0 to ("Gabung" to Icons.Default.CallMerge),
+        1 to ("Pisah" to Icons.Default.CallSplit),
+        2 to ("Putar" to Icons.Default.RotateRight),
+        3 to ("Kunci" to Icons.Default.Lock),
+        4 to ("Kompres" to Icons.Default.Compress)
     )
 
     LazyColumn(
@@ -153,11 +154,11 @@ fun PdfTools() {
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                subtools.forEachIndexed { index, pair ->
+                subtools.forEach { (toolIndex, pair) ->
                     FilterChip(
-                        selected = activeSubTool == index,
+                        selected = activeSubTool == toolIndex,
                         onClick = {
-                            activeSubTool = index
+                            activeSubTool = toolIndex
                             status = null
                             error = null
                             lastOutputs = emptyList()
