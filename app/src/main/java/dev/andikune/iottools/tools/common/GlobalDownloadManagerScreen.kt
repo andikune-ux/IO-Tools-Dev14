@@ -40,6 +40,7 @@ private val downloadSources = listOf(
     DownloadSource("Facebook Downloader", "Facebook"),
     DownloadSource("X Downloader", "X"),
     DownloadSource("Telegram Downloader", "Telegram"),
+    DownloadSource("Dokumen PDF", "PDF Tools"),
     DownloadSource("Lainnya", "Lainnya")
 )
 
