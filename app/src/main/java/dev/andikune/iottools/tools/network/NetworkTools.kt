@@ -707,7 +707,7 @@ private fun inspectSiteSnapshot(domain: String): SiteSnapshot {
             runCatching { String(c.inputStream.use { readBoundedResponse(it, 96 * 1024) }, Charsets.UTF_8) }.getOrDefault("")
         } else ""
         val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-        val desc = Regex("(?is)<meta\\s+[^>]*(?:name|property)=[\\"'](?:description|og:description)[\\"'][^>]*content=[\\"']([^\\"']*)[\\"']").find(html)?.groupValues?.get(1)?.trim().orEmpty()
+        val desc = Regex("""(?is)<meta\s+[^>]*(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']*)["']""").find(html)?.groupValues?.get(1)?.trim().orEmpty()
         val evidence = (title + " " + desc + " " + html.take(40000)).lowercase()
         val category = when {
             listOf("add to cart", "checkout", "woocommerce", "shopify").any { it in evidence } -> "Toko online / e-commerce (perkiraan)"
