@@ -2,6 +2,8 @@ package dev.andikune.iottools
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        persistIconStudioLink(intent)
         if (Build.VERSION.SDK_INT <= 28 &&
             checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -98,6 +101,21 @@ class MainActivity : ComponentActivity() {
                 MainAppScreen(initialCrashLog = pendingCrashLog)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        persistIconStudioLink(intent)
+        recreate()
+    }
+
+    private fun persistIconStudioLink(source: Intent?) {
+        val uri: Uri = source?.data ?: return
+        if (uri.scheme != "iottools" || uri.host != "icon-studio") return
+        val prefs = getSharedPreferences("icon_studio", Context.MODE_PRIVATE)
+        uri.getQueryParameter("draw")?.let { prefs.edit().putString("shared_draw", it).apply() }
+        uri.getQueryParameter("bag")?.let { prefs.edit().putString("shared_bag", it).apply() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
