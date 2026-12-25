@@ -46,6 +46,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -61,9 +63,9 @@ private data class InkStroke(val points: List<Offset>)
 private data class PendingIconExport(val name: String, val mime: String, val text: String, val bytes: ByteArray?)
 
 private fun svgViewBox(source: String): String {
-    Regex("""\bviewBox\s*=\s*["']([^"']+)["']""").find(source)?.groupValues?.get(1)?.let { return it }
-    val width = Regex("""\bwidth\s*=\s*["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
-    val height = Regex("""\bheight\s*=\s*["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
+    Regex("""viewBox=["']([^"']+)["']""").find(source)?.groupValues?.get(1)?.let { return it }
+    val width = Regex("""width=["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
+    val height = Regex("""height=["']([0-9.]+)""").find(source)?.groupValues?.get(1)?.toFloatOrNull()
     return "0 0 " + (width ?: 24f) + " " + (height ?: 24f)
 }
 
@@ -398,9 +400,11 @@ fun IconStudioScreen() {
                 }
                 val queryMask = mask(drawing)
                 drawing.recycle()
+                val downloadGate = Semaphore(permits = 6)
                 coroutineScope {
                     candidates.map { item ->
                         async(Dispatchers.IO) {
+                            downloadGate.withPermit {
                             runCatching {
                                 val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
                                     if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
@@ -421,6 +425,7 @@ fun IconStudioScreen() {
                                     iconBitmap.recycle()
                                 }
                             }.getOrNull()
+                            }
                         }
                     }.awaitAll().filterNotNull().sortedByDescending { it.second }
                 }
@@ -516,6 +521,33 @@ fun IconStudioScreen() {
                 }, label = { Text(category, fontSize = 9.sp) })
             }
             if (selectedCategories.isNotEmpty()) TextButton(onClick = { selectedCategories.clear() }) { Text("Reset", fontSize = 9.sp) }
+        }
+        if (!offlineMode && results.isNotEmpty()) {
+            OutlinedButton(onClick = {
+                val snapshot = results.take(100)
+                scope.launch {
+                    loading = true
+                    notice = "Menyimpan " + snapshot.size + " ikon untuk offline…"
+                    val savedCount = withContext(Dispatchers.IO) {
+                        val gate = Semaphore(permits = 6)
+                        coroutineScope {
+                            snapshot.map { item -> async(Dispatchers.IO) {
+                                gate.withPermit {
+                                    runCatching {
+                                        val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { response ->
+                                            if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
+                                            response.body?.string().orEmpty()
+                                        }
+                                        if (raw.isBlank()) false else iconCacheFile(context, item.id).writeText(raw).let { true }
+                                    }.getOrDefault(false)
+                                }
+                            } }.awaitAll().count { it }
+                        }
+                    }
+                    loading = false
+                    notice = savedCount.toString() + " dari " + snapshot.size + " ikon berhasil disimpan untuk offline."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Simpan hingga 100 ikon untuk offline") }
         }
         Text("Varian • multi-select", color = Color(0xFF9AA6B7), fontSize = 9.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -613,7 +645,7 @@ fun IconStudioScreen() {
                             val symbols = bag.toList().mapNotNull { item ->
                                 runCatching {
                                     val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.string().orEmpty() }
-                                    if (raw.isBlank()) null else "<symbol id=\"" + item.id.replace(':', '-') + "\" viewBox=\"" + Regex("viewBox=[\\\"']([^\\\"']+)").find(raw)?.groupValues?.get(1).orEmpty().ifBlank { "0 0 24 24" } + "\">" + raw.substringAfter('>').substringBeforeLast("</svg>") + "</symbol>"
+    Regex("""viewBox=["']([^"']+)["']""").find(source)?.groupValues?.get(1)?.let { return it }
                                 }.getOrNull()
                             }
                             "<svg xmlns=\"http://www.w3.org/2000/svg\">" + symbols.joinToString("") + "</svg>"
@@ -671,10 +703,10 @@ fun IconStudioScreen() {
                         "PNG", "JPG" -> runCatching {
                             val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
                             val canvas = NativeCanvas(bitmap)
-                            if (format == "JPG") canvas.drawColor(android.graphics.Color.WHITE)
-                            SVG.getFromString(colored).renderToCanvas(canvas)
                             val stream = ByteArrayOutputStream()
                             try {
+                                if (format == "JPG") canvas.drawColor(android.graphics.Color.WHITE)
+                                SVG.getFromString(colored).renderToCanvas(canvas)
                                 bitmap.compress(if (format == "JPG") Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 95, stream)
                                 export(item.name + if (format == "JPG") ".jpg" else ".png", if (format == "JPG") "image/jpeg" else "image/png", bytes = stream.toByteArray())
                             } finally {
