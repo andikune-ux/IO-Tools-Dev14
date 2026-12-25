@@ -336,7 +336,7 @@ fun IconStudioScreen() {
                                 "UnoCSS" -> "i-" + item.prefix + ":" + item.name
                                 "Unplugin" -> "import Icon from '~icons/" + item.prefix + "/" + item.name + "';"
                                 "React" -> "const svg = " + quotedSvg + ";\\nexport default () => <span dangerouslySetInnerHTML={{ __html: svg }} />;"
-                                "Vue" -> "<script setup>const svg = " + quotedSvg + "</script>\\n<template><span v-html=\\"svg\\" /></template>"
+                                "Vue" -> "<script setup>const svg = " + quotedSvg + "</script>\n<template><span v-html=\"svg\" /></template>"
                                 "Svelte" -> "<script>const svg = " + quotedSvg + "</script>\\n<span>{@html svg}</span>"
                                 "Solid" -> "const svg = " + quotedSvg + ";\\nreturn <span innerHTML={svg} />;"
                                 "Qwik" -> "const svg = " + quotedSvg + ";\\n<span dangerouslySetInnerHTML={svg} />"
