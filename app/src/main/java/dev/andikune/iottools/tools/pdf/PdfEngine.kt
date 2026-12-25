@@ -16,8 +16,12 @@ import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import dev.andikune.iottools.tools.common.MediaStoreSaver
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -252,6 +256,62 @@ object PdfEngine {
                 }
             }
         }
+    }
+
+
+    /**
+     * Attempts password recovery against a user-provided wordlist or bounded candidate list.
+     * All processing stays on-device; candidates and recovered passwords are never persisted.
+     */
+    suspend fun recoverPassword(
+        context: Context,
+        uri: Uri,
+        candidates: List<String>,
+        outputName: String,
+        onProgress: (Int, Int) -> Unit = { _, _ -> }
+    ): Triple<Uri, String, Int> = withContext(Dispatchers.IO) {
+        if (candidates.size > 100_000) {
+            throw IllegalArgumentException("Maksimal 100.000 kandidat password per proses.")
+        }
+        ensureInit(context)
+        val pdfBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = input.readBytes()
+            if (bytes.size > 128 * 1024 * 1024) {
+                throw IllegalArgumentException("Ukuran PDF melebihi batas pemrosesan 128 MB.")
+            }
+            bytes
+        } ?: throw IllegalStateException("PDF tidak dapat dibaca.")
+
+        // Empty password is checked first because some PDFs only restrict permissions.
+        val attempts = buildList {
+            add("")
+            candidates.forEach { candidate ->
+                if (candidate.isNotEmpty() && candidate !in this) add(candidate)
+            }
+        }
+        if (attempts.size > 100_000) {
+            throw IllegalArgumentException("Daftar kandidat melebihi batas 100.000 password.")
+        }
+        if (attempts.isEmpty()) throw IllegalArgumentException("Daftar kandidat password kosong.")
+
+        attempts.forEachIndexed { index, candidate ->
+            currentCoroutineContext().ensureActive()
+            try {
+                ByteArrayInputStream(pdfBytes).use { input ->
+                    PDDocument.load(input, candidate, memoryUsage(context)).use { document ->
+                        val output = savePdf(context, outputName) { document.save(it) }
+                        onProgress(index + 1, attempts.size)
+                        return@withContext Triple(output, candidate, index + 1)
+                    }
+                }
+            } catch (_: InvalidPasswordException) {
+                // Incorrect candidate: continue to the next candidate.
+            }
+            if ((index + 1) % 25 == 0 || index == attempts.lastIndex) {
+                onProgress(index + 1, attempts.size)
+            }
+        }
+        throw IllegalStateException("Password tidak ditemukan setelah ${attempts.size} percobaan. Coba wordlist atau pola kandidat lain.")
     }
 
     fun parseRanges(text: String, totalPages: Int): List<IntRange> {
