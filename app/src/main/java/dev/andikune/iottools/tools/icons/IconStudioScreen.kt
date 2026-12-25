@@ -107,7 +107,10 @@ private fun IconSvgPreview(source: String, modifier: Modifier = Modifier) {
             }.getOrNull()
         }
     }
-    bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Pratinjau ikon", modifier = modifier) }
+    DisposableEffect(bitmap) {
+        onDispose { bitmap?.let { if (!it.isRecycled) it.recycle() } }
+    }
+    bitmap?.let { if (!it.isRecycled) Image(bitmap = it.asImageBitmap(), contentDescription = "Pratinjau ikon", modifier = modifier) }
 }
 
 private val iconClient by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
@@ -365,6 +368,7 @@ fun IconStudioScreen() {
                     if (parts.size == 2 && bag.none { it.id == id }) bag.add(IconResult(id, parts[0], parts[1]))
                 }
                 persistBag()
+                tab = "Bag"
             }
             prefs.edit().remove("shared_bag").apply()
         }
