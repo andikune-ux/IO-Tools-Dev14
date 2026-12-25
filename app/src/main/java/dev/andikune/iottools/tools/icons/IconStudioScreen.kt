@@ -181,7 +181,7 @@ fun IconStudioScreen() {
                             it.body?.string().orEmpty()
                         }
                         val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-                        SVG.getFromString(raw).renderToCanvas(NativeCanvas(iconBitmap))
+                        SVG.getFromString(raw.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(iconBitmap))
                         val iconMask = mask(iconBitmap)
                         var intersection = 0
                         var union = 0
@@ -254,7 +254,18 @@ fun IconStudioScreen() {
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9CB6E8))
         if (notice.isNotEmpty()) Text(notice, color = Color(0xFFE6A5A5), fontSize = 10.sp)
-        val shown = when (tab) { "Bag" -> bag.toList(); "Favorit" -> results.filter { favorites.contains(it.id) }; else -> results }
+        val shown = when (tab) {
+            "Bag" -> bag.toList()
+            "Favorit" -> favorites.mapNotNull { id ->
+                val parts = id.split(":", limit = 2)
+                if (parts.size == 2) IconResult(id, parts[0], parts[1]) else null
+            }
+            "Filled" -> results.filter { it.name.contains("filled", true) || it.name.contains("solid", true) }
+            "Duotone" -> results.filter { it.name.contains("duotone", true) || it.prefix.contains("duotone", true) }
+            "Color" -> results.filter { it.name.contains("color", true) || it.prefix.contains("color", true) }
+            "Line" -> results.filter { !it.name.contains("filled", true) && !it.name.contains("solid", true) && !it.name.contains("duotone", true) }
+            else -> results
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
             items(shown, key = { it.id }) { item ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Color(0xFF1B2230)).clickable { openIcon(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +309,7 @@ fun IconStudioScreen() {
                 var color by remember(item.id) { mutableStateOf("#202632") }
                 OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("Warna ikon") }, singleLine = true)
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("SVG", "Symbol", "PNG", "JPG", "Data URL", "CSS", "UnoCSS", "React", "Vue", "Svelte", "Solid", "Qwik", "Astro", "React Native").forEach { FilterChip(selected = format == it, onClick = { format = it }, label = { Text(it, fontSize = 9.sp) }) }
+                    listOf("SVG", "Symbol", "PNG", "JPG", "Data URL", "CSS", "UnoCSS", "Unplugin", "React", "Vue", "Svelte", "Solid", "Qwik", "Astro", "React Native").forEach { FilterChip(selected = format == it, onClick = { format = it }, label = { Text(it, fontSize = 9.sp) }) }
                 }
                 Button(onClick = {
                     val colored = svg.replace("currentColor", color)
@@ -320,15 +331,17 @@ fun IconStudioScreen() {
                         }
                         "CSS" -> export(item.name + ".css", "text/css", ".icon-" + item.name.replace('-', '_') + " { mask: url('data:image/svg+xml," + URLEncoder.encode(colored, "UTF-8") + "') center/contain no-repeat; }")
                         else -> {
+                            val quotedSvg = JSONObject.quote(colored)
                             val snippet = when (format) {
-                                "UnoCSS" -> "<" + item.prefix + "-" + item.name + " />"
-                                "React" -> "export const Icon = () => <svg viewBox=\"0 0 24 24\">{/* SVG */}</svg>;"
-                                "Vue" -> "<template><svg viewBox=\"0 0 24 24\"><!-- SVG --></svg></template>"
-                                "Svelte" -> "<svg viewBox=\"0 0 24 24\"><!-- SVG --></svg>"
-                                "Solid" -> "const Icon = () => <svg viewBox=\"0 0 24 24\" />;"
-                                "Qwik" -> "export const Icon = component$(() => <svg viewBox=\"0 0 24 24\" />);"
-                                "Astro" -> "---\n---\n<svg viewBox=\"0 0 24 24\"></svg>"
-                                else -> "import Svg from 'react-native-svg'; export default () => <Svg viewBox=\"0 0 24 24\" />;"
+                                "UnoCSS" -> "i-" + item.prefix + ":" + item.name
+                                "Unplugin" -> "import Icon from '~icons/" + item.prefix + "/" + item.name + "';"
+                                "React" -> "const svg = " + quotedSvg + ";\\nexport default () => <span dangerouslySetInnerHTML={{ __html: svg }} />;"
+                                "Vue" -> "<script setup>const svg = " + quotedSvg + "</script>\\n<template><span v-html=\\"svg\\" /></template>"
+                                "Svelte" -> "<script>const svg = " + quotedSvg + "</script>\\n<span>{@html svg}</span>"
+                                "Solid" -> "const svg = " + quotedSvg + ";\\nreturn <span innerHTML={svg} />;"
+                                "Qwik" -> "const svg = " + quotedSvg + ";\\n<span dangerouslySetInnerHTML={svg} />"
+                                "Astro" -> "---\\n---\\n" + colored
+                                else -> "import { SvgXml } from 'react-native-svg';\\nconst xml = " + quotedSvg + ";\\nexport default () => <SvgXml xml={xml} />;"
                             }
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(format, snippet))
                         }
