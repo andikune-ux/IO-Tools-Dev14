@@ -630,47 +630,71 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
                             color = SlateElevated,
                             border = androidx.compose.foundation.BorderStroke(1.dp, SlateBorder),
                             tonalElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth().height(104.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(92.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(tool.color.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(tool.color.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = tool.icon,
-                                            contentDescription = tool.label,
-                                            tint = tool.color,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = tool.label,
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        lineHeight = 13.sp,
-                                        modifier = Modifier.weight(1f)
+                                    Icon(
+                                        imageVector = tool.icon,
+                                        contentDescription = tool.label,
+                                        tint = tool.color,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                Text(
-                                    text = tool.description,
-                                    color = TextSecondary,
-                                    fontSize = 8.sp,
-                                    lineHeight = 10.sp,
-                                    maxLines = 2
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    val titleWords = tool.label.trim().split(Regex("\\s+"), limit = 3)
+                                    val titleAccent = toolTitleAccent(tool)
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            if (titleWords.isNotEmpty()) {
+                                                append(titleWords.first())
+                                                if (titleWords.size > 1) {
+                                                    append(" ")
+                                                    withStyle(SpanStyle(color = titleAccent)) {
+                                                        append(titleWords[1])
+                                                    }
+                                                    if (titleWords.size > 2) {
+                                                        append(" ")
+                                                        append(titleWords.drop(2).joinToString(" "))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
+                                        maxLines = 2
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = tool.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        fontSize = 6.sp,
+                                        lineHeight = 7.sp,
+                                        maxLines = 3,
+                                        softWrap = true
+                                    )
+                                }
                             }
                         }
                     }
