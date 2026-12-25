@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -118,20 +121,27 @@ fun IconStudioScreen() {
             val response = withContext(Dispatchers.IO) {
                 runCatching {
                     val catalog = linkedMapOf<String, IconResult>()
-                    var failedQueries = 0
-                    // Kegagalan satu kata kunci tidak boleh menggagalkan seluruh katalog.
-                    listOf("home", "user", "settings", "arrow", "camera", "file").forEach { term ->
-                        runCatching {
-                            val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=40"
-                            iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
-                                if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
-                                val root = JSONObject(r.body?.string().orEmpty())
-                                parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { icon ->
-                                    if (!catalog.containsKey(icon.id)) catalog[icon.id] = icon
+                    // Ambil beberapa kelompok secara paralel; kegagalan satu kueri tidak membatalkan yang lain.
+                    val queryResults = coroutineScope {
+                        listOf("home", "user", "settings", "arrow", "camera", "file").map { term ->
+                            async(Dispatchers.IO) {
+                                runCatching {
+                                    val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=40"
+                                    iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
+                                        if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                                        val root = JSONObject(r.body?.string().orEmpty())
+                                        parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections"))
+                                    }
                                 }
                             }
-                        }.onFailure { failedQueries++ }
+                        }.awaitAll()
                     }
+                    queryResults.forEach { result ->
+                        result.getOrNull().orEmpty().forEach { icon ->
+                            if (!catalog.containsKey(icon.id)) catalog[icon.id] = icon
+                        }
+                    }
+                    val failedQueries = queryResults.count { it.isFailure }
                     if (catalog.isEmpty()) throw IllegalStateException("Katalog tidak dapat dimuat. Periksa koneksi lalu coba lagi.")
                     catalog.values.toList() to failedQueries
                 }
@@ -249,6 +259,7 @@ fun IconStudioScreen() {
                         (android.graphics.Color.red(px) + android.graphics.Color.green(px) + android.graphics.Color.blue(px)) < 735
                 }
                 val queryMask = mask(drawing)
+                drawing.recycle()
                 candidates.mapNotNull { item ->
                     runCatching {
                         val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
@@ -258,6 +269,7 @@ fun IconStudioScreen() {
                         val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
                         SVG.getFromString(raw.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(iconBitmap))
                         val iconMask = mask(iconBitmap)
+                        iconBitmap.recycle()
                         var intersection = 0
                         var union = 0
                         for (i in queryMask.indices) {
