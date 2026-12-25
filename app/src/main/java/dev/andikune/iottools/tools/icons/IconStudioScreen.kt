@@ -644,8 +644,11 @@ fun IconStudioScreen() {
                         val sprite = withContext(Dispatchers.IO) {
                             val symbols = bag.toList().mapNotNull { item ->
                                 runCatching {
-                                    val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.string().orEmpty() }
-    Regex("""viewBox=["']([^"']+)["']""").find(source)?.groupValues?.get(1)?.let { return it }
+                                    val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { response ->
+                                        if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
+                                        response.body?.string().orEmpty()
+                                    }
+                                    if (raw.isBlank()) null else svgSymbol(raw, item.id)
                                 }.getOrNull()
                             }
                             "<svg xmlns=\"http://www.w3.org/2000/svg\">" + symbols.joinToString("") + "</svg>"
