@@ -531,7 +531,7 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
         CyberTerminalHeader(
             title = "All-in-One Toolkit",
-            subtitle = "15 Modul Utilitas & Media Downloader Pro",
+            subtitle = "16 Modul Utilitas & Media Downloader Pro",
             statusText = "READY",
             statusColor = AccentEmerald
         )
