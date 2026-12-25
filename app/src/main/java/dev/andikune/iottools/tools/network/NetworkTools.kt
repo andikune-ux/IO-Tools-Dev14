@@ -447,37 +447,63 @@ fun NetworkTools() {
         if (activeSubTool == 4) {
             item {
                 var whoisDomain by remember { mutableStateOf("example.com") }
-                var whoisResult by remember { mutableStateOf("") }
-                var isQuerying by remember { mutableStateOf(false) }
-
+                var report by remember { mutableStateOf<WhoisReport?>(null) }
+                var error by remember { mutableStateOf("") }
+                var loading by remember { mutableStateOf(false) }
                 CyberCard(borderColor = AccentPurple) {
-                    Text("WHOIS Client (TCP 43)", color = AccentPurple, fontWeight = FontWeight.Bold)
+                    Text("Analisis Domain & WHOIS", color = AccentPurple, fontWeight = FontWeight.Bold)
+                    Text("Lihat data pendaftaran, pemilik publik, jenis situs, DNS, IP, jaringan, teknologi, dan HTTPS dalam satu laporan.", color = TextSecondary, fontSize = 11.sp)
                     Spacer(modifier = Modifier.height(10.dp))
-                    CyberTextField(
-                        value = whoisDomain,
-                        onValueChange = { whoisDomain = it },
-                        label = "Domain",
-                        placeholder = "example.com"
-                    )
+                    CyberTextField(value = whoisDomain, onValueChange = { whoisDomain = it }, label = "Nama domain", placeholder = "contoh: example.com")
                     Spacer(modifier = Modifier.height(12.dp))
                     CyberButton(
-                        text = if (isQuerying) "MENGIRIM QUERY WHOIS..." else "QUERY WHOIS",
-                        enabled = !isQuerying,
+                        text = if (loading) "MENGANALISIS DOMAIN..." else "ANALISIS DOMAIN LENGKAP",
+                        enabled = !loading,
                         color = AccentPurple,
                         onClick = {
                             coroutineScope.launch {
-                                isQuerying = true
-                                whoisResult = withContext(Dispatchers.IO) {
-                                    runCatching { WhoisClient.query(whoisDomain) }
-                                        .getOrElse { "WHOIS gagal: ${it.message}" }
-                                }
-                                isQuerying = false
+                                loading = true
+                                report = null
+                                error = ""
+                                try {
+                                    val domain = normalizeWhoisDomain(whoisDomain)
+                                    if (domain == null) error = "Domain tidak valid. Masukkan nama seperti example.com."
+                                    else report = withContext(Dispatchers.IO) { analyzeWhoisDomain(domain) }
+                                } catch (e: Exception) {
+                                    error = "Analisis gagal: " + (e.message ?: e.javaClass.simpleName)
+                                } finally { loading = false }
                             }
                         }
                     )
-                    if (whoisResult.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        CyberCodeBox(code = whoisResult, maxHeight = 420.dp)
+                    if (loading) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Menghubungi layanan data domain, DNS, jaringan, dan halaman situs.", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    if (error.isNotBlank()) Text(error, color = AccentRose, fontSize = 12.sp)
+                }
+                report?.let { result ->
+                    result.sections.forEach { section ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CyberCard(borderColor = AccentPurple) {
+                            Text(section.title, color = AccentPurple, fontWeight = FontWeight.Bold)
+                            if (section.description.isNotBlank()) Text(section.description, color = TextSecondary, fontSize = 10.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            section.rows.forEach { row ->
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Text(row.first, color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(row.second.ifBlank { "Tidak tersedia" }, color = TextPrimary, fontSize = 12.sp)
+                                }
+                                HorizontalDivider(color = TextSecondary.copy(alpha = 0.16f))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CyberCard(borderColor = AccentCyan) {
+                        Text("Sumber data & catatan", color = AccentCyan, fontWeight = FontWeight.Bold)
+                        Text(result.sources, color = TextSecondary, fontSize = 10.sp)
+                        Text("Diperiksa: " + result.checkedAt, color = TextSecondary, fontSize = 10.sp)
+                        Text("Data pemilik bisa disembunyikan. Lokasi IP menunjukkan lokasi jaringan, bukan alamat rumah pemilik. Kategori dan teknologi situs adalah perkiraan berdasarkan halaman publik.", color = TextSecondary, fontSize = 10.sp)
                     }
                 }
             }
@@ -605,6 +631,246 @@ private fun inspectSsl(input: String): String {
     } catch (e: Exception) {
         "Pemeriksaan TLS gagal: ${e.message ?: e.javaClass.simpleName}\nSertifikat yang tidak tervalidasi tidak ditampilkan sebagai tepercaya."
     }
+}
+
+
+internal data class WhoisSection(val title: String, val description: String, val rows: List<Pair<String, String>>)
+internal data class WhoisReport(val sections: List<WhoisSection>, val sources: String, val checkedAt: String)
+
+private fun rdapJson(url: String, accept: String = "application/rdap+json, application/json"): JSONObject {
+    val c = URL(url).openConnection() as HttpsURLConnection
+    try {
+        c.connectTimeout = 8000
+        c.readTimeout = 10000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "IO-Tools/1.4 Android domain diagnostics")
+        c.setRequestProperty("Accept", accept)
+        if (c.responseCode !in 200..299) error("HTTP " + c.responseCode)
+        return JSONObject(String(c.inputStream.use { readBoundedResponse(it, 1024 * 1024) }, Charsets.UTF_8))
+    } finally { c.disconnect() }
+}
+
+private fun rdapValue(json: JSONObject?, key: String): String =
+    json?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+
+private fun rdapDate(json: JSONObject, action: String): String {
+    val events = json.optJSONArray("events") ?: return ""
+    for (i in 0 until events.length()) {
+        val event = events.optJSONObject(i) ?: continue
+        if (event.optString("eventAction").equals(action, true)) return event.optString("eventDate")
+    }
+    return ""
+}
+
+private fun rdapContact(entity: JSONObject): Map<String, String> {
+    val values = linkedMapOf<String, String>()
+    val card = entity.optJSONArray("vcardArray")?.optJSONArray(1) ?: return values
+    for (i in 0 until card.length()) {
+        val row = card.optJSONArray(i) ?: continue
+        val key = row.optString(0).lowercase()
+        val value = row.opt(3)?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: continue
+        if (key in setOf("fn", "org", "email")) values[key] = value
+    }
+    return values
+}
+
+private fun queryDns(domain: String, type: String): List<String> {
+    val c = URL("https://cloudflare-dns.com/dns-query?name=" + domain + "&type=" + type).openConnection() as HttpsURLConnection
+    try {
+        c.connectTimeout = 7000
+        c.readTimeout = 8000
+        c.setRequestProperty("Accept", "application/dns-json")
+        c.setRequestProperty("User-Agent", "IO-Tools/1.4")
+        if (c.responseCode !in 200..299) return emptyList()
+        val json = JSONObject(String(c.inputStream.use { readBoundedResponse(it, 128 * 1024) }, Charsets.UTF_8))
+        val answers = json.optJSONArray("Answer") ?: return emptyList()
+        return (0 until answers.length()).mapNotNull { answers.optJSONObject(it)?.optString("data")?.takeIf(String::isNotBlank) }.distinct()
+    } finally { c.disconnect() }
+}
+
+private data class SiteSnapshot(
+    val http: String, val title: String, val description: String,
+    val server: String, val powered: String, val category: String, val purpose: String, val tech: String
+)
+
+private fun inspectSiteSnapshot(domain: String): SiteSnapshot {
+    val c = URL("https://" + domain + "/").openConnection() as HttpsURLConnection
+    try {
+        c.connectTimeout = 7000
+        c.readTimeout = 8000
+        c.instanceFollowRedirects = false
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) IO-Tools/1.4")
+        c.setRequestProperty("Range", "bytes=0-65535")
+        val code = c.responseCode
+        val type = c.contentType.orEmpty()
+        val html = if (type.contains("text/html", true) && code in 200..299) {
+            runCatching { String(c.inputStream.use { readBoundedResponse(it, 96 * 1024) }, Charsets.UTF_8) }.getOrDefault("")
+        } else ""
+        val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val desc = Regex("(?is)<meta\\s+[^>]*(?:name|property)=[\\"'](?:description|og:description)[\\"'][^>]*content=[\\"']([^\\"']*)[\\"']").find(html)?.groupValues?.get(1)?.trim().orEmpty()
+        val evidence = (title + " " + desc + " " + html.take(40000)).lowercase()
+        val category = when {
+            listOf("add to cart", "checkout", "woocommerce", "shopify").any { it in evidence } -> "Toko online / e-commerce (perkiraan)"
+            listOf("breaking news", "news", "berita", "editorial").any { it in evidence } -> "Berita / media (perkiraan)"
+            listOf("university", "school", "course", "learning").any { it in evidence } -> "Pendidikan (perkiraan)"
+            listOf("forum", "community", "discussion board").any { it in evidence } -> "Komunitas / forum (perkiraan)"
+            listOf("documentation", "api reference", "developer").any { it in evidence } -> "Dokumentasi / teknologi (perkiraan)"
+            listOf("government", "layanan publik", ".gov").any { it in evidence } -> "Pemerintahan / layanan publik (indikasi)"
+            else -> "Belum dapat dikategorikan dengan yakin"
+        }
+        val purpose = when {
+            title.isNotBlank() && desc.isNotBlank() -> title + " — " + desc
+            desc.isNotBlank() -> desc
+            title.isNotBlank() -> "Judul halaman: " + title + ". Deskripsi fungsi tidak ditemukan."
+            else -> "Tujuan situs tidak dapat disimpulkan dari metadata halaman publik."
+        }
+        val technologies = buildList {
+            val server = c.getHeaderField("Server").orEmpty()
+            val powered = c.getHeaderField("X-Powered-By").orEmpty()
+            if (server.isNotBlank()) add("Web server: " + server)
+            if (powered.isNotBlank()) add("Teknologi server: " + powered)
+            if ("wp-content" in evidence || "wp-includes" in evidence) add("CMS: WordPress (indikasi)")
+            if ("shopify" in evidence) add("Platform: Shopify (indikasi)")
+            if ("wixstatic" in evidence) add("Platform: Wix (indikasi)")
+            if (isEmpty()) add("Teknologi tidak terdeteksi atau disembunyikan.")
+        }.joinToString("\n")
+        val redirect = c.getHeaderField("Location").orEmpty()
+        return SiteSnapshot("HTTP " + code + if (redirect.isNotBlank()) " — redirect ke " + redirect else "", title, desc,
+            c.getHeaderField("Server").orEmpty(), c.getHeaderField("X-Powered-By").orEmpty(), category, purpose, technologies)
+    } finally { c.disconnect() }
+}
+
+private fun lookupIpOrganization(ip: String): String {
+    val c = URL("https://ipwho.is/" + java.net.URLEncoder.encode(ip, "UTF-8")).openConnection() as HttpsURLConnection
+    try {
+        c.connectTimeout = 6000
+        c.readTimeout = 7000
+        c.setRequestProperty("Accept", "application/json")
+        if (c.responseCode !in 200..299) return "Data jaringan tidak tersedia."
+        val json = JSONObject(String(c.inputStream.use { readBoundedResponse(it, 64 * 1024) }, Charsets.UTF_8))
+        val connection = json.optJSONObject("connection")
+        val lines = listOf(
+            "Organisasi / ISP" to rdapValue(connection, "isp").ifBlank { rdapValue(connection, "org") },
+            "ASN" to rdapValue(connection, "asn").let { if (it.isBlank()) "" else "AS" + it },
+            "Negara jaringan" to rdapValue(json, "country"),
+            "Wilayah jaringan" to listOf(rdapValue(json, "region"), rdapValue(json, "city")).filter(String::isNotBlank).joinToString(", ")
+        ).filter { it.second.isNotBlank() }
+        return lines.joinToString("\n") { it.first + ": " + it.second }.ifBlank { "Data jaringan tidak tersedia." }
+    } finally { c.disconnect() }
+}
+
+private fun statusMeaning(value: String): String = when (value.lowercase()) {
+    "clienttransferprohibited" -> "Pemindahan domain dikunci registrar sebagai perlindungan."
+    "clientdeleteprohibited" -> "Penghapusan domain dikunci registrar."
+    "clientupdateprohibited" -> "Perubahan data domain dibatasi registrar."
+    "ok" -> "Tidak ada pembatasan khusus yang tercantum."
+    else -> "Status teknis: " + value
+}
+
+private fun analyzeWhoisDomain(domain: String): WhoisReport {
+    val sections = mutableListOf<WhoisSection>()
+    val sources = mutableListOf<String>()
+    var rdap = JSONObject()
+    var raw = ""
+    try {
+        rdap = rdapJson("https://rdap.org/domain/" + domain)
+        sources += "RDAP (data registri domain)"
+    } catch (_: Exception) {
+        raw = runCatching { WhoisClient.query(domain) }.getOrDefault("")
+        if (raw.isNotBlank()) sources += "WHOIS TCP port 43 (server IANA/referral)"
+    }
+
+    var registrar = ""
+    var registrant = ""
+    val entities = rdap.optJSONArray("entities")
+    if (entities != null) for (i in 0 until entities.length()) {
+        val entity = entities.optJSONObject(i) ?: continue
+        val roles = entity.optJSONArray("roles") ?: continue
+        val roleList = (0 until roles.length()).map { roles.optString(it).lowercase() }
+        val contact = rdapContact(entity)
+        if ("registrar" in roleList) registrar = contact["fn"] ?: contact["org"] ?: entity.optString("handle")
+        if (roleList.any { it in setOf("registrant", "administrative", "technical") }) {
+            val name = contact["fn"] ?: contact["org"]
+            if (!name.isNullOrBlank()) registrant += roleList.joinToString("/") + ": " + name + "\n"
+            contact["email"]?.let { registrant += "Email publik: " + it + "\n" }
+        }
+    }
+    if (registrar.isBlank()) registrar = Regex("(?im)^Registrar:\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim().orEmpty()
+    if (registrant.isBlank()) registrant = if (Regex("(?im)redacted|privacy protect|whois privacy").containsMatchIn(raw)) "Data pemilik disamarkan oleh layanan privasi." else "Nama pemilik tidak dipublikasikan oleh registri."
+    val created = rdapDate(rdap, "registration").ifBlank { Regex("(?im)^(?:Creation Date|Created On|Registered):\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim().orEmpty() }
+    val updated = rdapDate(rdap, "last changed").ifBlank { Regex("(?im)^(?:Updated Date|Last Updated On):\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim().orEmpty() }
+    val expires = rdapDate(rdap, "expiration").ifBlank { Regex("(?im)^(?:Registry Expiry Date|Expiration Date|Expiry Date):\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim().orEmpty() }
+    val statuses = rdap.optJSONArray("status")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+        ?: Regex("(?im)^Domain Status:\\s*(.+)$").findAll(raw).map { it.groupValues[1].trim() }.toList()
+    val nsFromRdap = rdap.optJSONArray("nameservers")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("ldhName")?.takeIf(String::isNotBlank) } }.orEmpty()
+
+    val types = listOf("A", "AAAA", "NS", "MX", "TXT", "CAA")
+    val dns = types.associateWith { t -> runCatching { queryDns(domain, t) }.getOrDefault(emptyList()) }
+    sources += "Cloudflare DNS-over-HTTPS (record DNS)"
+    val ips = (dns["A"].orEmpty() + dns["AAAA"].orEmpty()).distinct()
+    val publicIp = ips.firstOrNull { ip -> runCatching { isPublicWhoisAddress(InetAddress.getByName(ip)) }.getOrDefault(false) }
+    val network = publicIp?.let { runCatching { lookupIpOrganization(it) }.getOrDefault("Data jaringan tidak tersedia.") } ?: "IP publik tidak ditemukan."
+    if (publicIp != null) sources += "ipwho.is (informasi organisasi dan lokasi jaringan)"
+    val site = runCatching { inspectSiteSnapshot(domain) }.getOrNull()
+    sources += "Pemeriksaan HTTPS halaman publik dan header server"
+    val tls = runCatching { inspectSsl(domain) }.getOrDefault("Pemeriksaan TLS tidak berhasil.")
+
+    sections += WhoisSection("1. Ringkasan dan jenis situs",
+        "Kategori dan fungsi diperkirakan dari judul, deskripsi, dan konten halaman yang dapat diakses publik.",
+        listOf(
+            "Nama domain" to domain,
+            "Judul situs" to (site?.title?.ifBlank { "Tidak ditemukan" } ?: "Halaman HTTPS tidak dapat dibaca"),
+            "Jenis situs" to (site?.category ?: "Tidak dapat ditentukan"),
+            "Fungsi situs" to (site?.purpose ?: "Tidak dapat disimpulkan dari sumber publik."),
+            "Kondisi akses" to (site?.http ?: "Tidak ada respons HTTPS yang dapat dibaca.")
+        ))
+    sections += WhoisSection("2. Registrasi domain",
+        "Registrar adalah perusahaan tempat domain didaftarkan. Ini berbeda dari perusahaan hosting.",
+        listOf(
+            "Registrar" to registrar.ifBlank { "Tidak tersedia" },
+            "Tanggal pendaftaran" to created.ifBlank { "Tidak tersedia" },
+            "Terakhir diperbarui" to updated.ifBlank { "Tidak tersedia" },
+            "Tanggal kedaluwarsa" to expires.ifBlank { "Tidak tersedia" },
+            "Status domain" to statuses.joinToString("\n") { it + " — " + statusMeaning(it) }.ifBlank { "Status tidak disediakan." },
+            "ID registri" to rdapValue(rdap, "handle").ifBlank { "Tidak tersedia" }
+        ))
+    sections += WhoisSection("3. Pemilik dan kontak",
+        "Data pribadi sering disembunyikan oleh layanan privasi atau kebijakan registri. Hasil kosong bukan berarti domain tidak memiliki pemilik.",
+        listOf("Informasi pendaftar publik" to registrant.trim()))
+    sections += WhoisSection("4. DNS dan nameserver",
+        "DNS adalah sistem yang menerjemahkan nama domain ke alamat layanan. Nameserver mengelola catatan DNS, bukan selalu server hosting.",
+        listOf(
+            "Nameserver (NS)" to (nsFromRdap + dns["NS"].orEmpty()).distinct().joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "A — alamat IPv4" to dns["A"].orEmpty().joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "AAAA — alamat IPv6" to dns["AAAA"].orEmpty().joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "MX — server penerima email" to dns["MX"].orEmpty().joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "TXT — verifikasi dan kebijakan" to dns["TXT"].orEmpty().take(8).joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "CAA — otoritas penerbit sertifikat" to dns["CAA"].orEmpty().joinToString("\n").ifBlank { "Tidak ditemukan" }
+        ))
+    sections += WhoisSection("5. IP, jaringan, dan hosting",
+        "Organisasi IP adalah pemilik jaringan yang mengumumkan alamat tersebut. Ini bukan bukti pasti lokasi fisik server karena CDN dan proxy dapat menyamarkan server asal.",
+        listOf(
+            "Alamat IP" to ips.joinToString("\n").ifBlank { "Tidak ditemukan" },
+            "Organisasi / ASN / negara jaringan" to network,
+            "Indikasi CDN / proxy" to if (network.contains("Cloudflare", true) || nsFromRdap.any { it.contains("cloudflare", true) } || dns["NS"].orEmpty().any { it.contains("cloudflare", true) }) "Ada indikasi Cloudflare digunakan pada DNS atau jaringan. Server asal mungkin tersembunyi." else "Tidak dapat dipastikan hanya dari pemeriksaan ini."
+        ))
+    sections += WhoisSection("6. Web server dan teknologi",
+        "Teknologi hanya dilaporkan jika tampak pada header atau pola halaman. Banyak situs sengaja menyembunyikan informasi tersebut.",
+        listOf(
+            "Web server" to (site?.server?.ifBlank { "Tidak diungkapkan" } ?: "Tidak tersedia"),
+            "X-Powered-By" to (site?.powered?.ifBlank { "Tidak diungkapkan" } ?: "Tidak tersedia"),
+            "CMS / platform" to (site?.tech ?: "Tidak terdeteksi"),
+            "Deskripsi halaman" to (site?.description?.ifBlank { "Tidak tersedia" } ?: "Tidak tersedia")
+        ))
+    sections += WhoisSection("7. HTTPS dan sertifikat",
+        "TLS mengenkripsi koneksi antara perangkat dan situs. Sertifikat valid tidak menjamin bahwa isi situs bebas penipuan atau malware.",
+        listOf("Hasil pemeriksaan SSL/TLS" to tls))
+    if (raw.isNotBlank()) sections += WhoisSection("8. WHOIS mentah",
+        "Respons teks asli ditampilkan sebagai referensi ketika RDAP tidak dapat digunakan.", listOf("Respons server" to raw.take(10000)))
+    val sourceText = sources.distinct().joinToString("\n") { "• " + it } +
+        "\n• Tidak menggunakan backend milik IO Tools. Pemeriksaan dikirim langsung dari perangkat ke layanan publik."
+    return WhoisReport(sections, sourceText,
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", java.util.Locale.getDefault()).format(java.util.Date()))
 }
 
 private object WhoisClient {
