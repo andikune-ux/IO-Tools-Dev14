@@ -33,10 +33,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PdfTools() {
+fun PdfTools(initialSubTool: Int = 5) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var activeSubTool by remember { mutableIntStateOf(5) }
+    var activeSubTool by remember { mutableIntStateOf(initialSubTool) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     val mergeUris = remember { mutableStateListOf<Uri>() }
     var busy by remember { mutableStateOf(false) }
@@ -140,8 +140,7 @@ fun PdfTools() {
         1 to ("Pisah" to Icons.Default.CallSplit),
         2 to ("Putar" to Icons.Default.RotateRight),
         3 to ("Kunci" to Icons.Default.Lock),
-        4 to ("Kompres" to Icons.Default.Compress),
-        6 to ("Pulihkan" to Icons.Default.LockOpen)
+        4 to ("Kompres" to Icons.Default.Compress)
     )
 
     LazyColumn(
@@ -153,14 +152,14 @@ fun PdfTools() {
     ) {
         item {
             CyberTerminalHeader(
-                title = "Dokumen PDF",
-                subtitle = "Pemrosesan lokal nyata dengan PDFBox-Android",
+                title = if (initialSubTool == 6) "Bypass PDF" else "Dokumen PDF",
+                subtitle = if (initialSubTool == 6) "Pemulihan password PDF secara lokal" else "Pemrosesan lokal nyata dengan PDFBox-Android",
                 statusText = "OFFLINE",
                 statusColor = AccentAmber
             )
         }
 
-        item {
+        if (initialSubTool != 6) item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
