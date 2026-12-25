@@ -12,6 +12,7 @@ import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Build
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -134,10 +135,13 @@ internal object TikTokSlideshowEncoder {
                         if (size < 0) break
                         val pts = extractor.sampleTime
                         if (pts < 0L || pts > durationUs) break
-                        info.set(0, size, pts, extractor.sampleFlags)
-                        buffer.position(0)
-                        buffer.limit(size)
-                        muxer.writeSampleData(audioTrack, buffer, info)
+                        val sampleFlags = extractor.sampleFlags
+                        if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) == 0) {
+                            info.set(0, size, pts, sampleFlags.toCodecBufferFlags())
+                            buffer.position(0)
+                            buffer.limit(size)
+                            muxer.writeSampleData(audioTrack, buffer, info)
+                        }
                         if (!extractor.advance()) break
                     }
                 }.onFailure { audioReady = false }
@@ -204,4 +208,18 @@ internal object TikTokSlideshowEncoder {
             frame.recycle()
         }
     }
+}
+
+
+private fun Int.toCodecBufferFlags(): Int {
+    var flags = 0
+    if ((this and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+        flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        (this and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0
+    ) {
+        flags = flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+    }
+    return flags
 }
