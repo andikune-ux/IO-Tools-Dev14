@@ -266,7 +266,7 @@ fun PdfTools() {
                                         ?: throw IllegalArgumentException("Angka awal tidak valid.")
                                     val end = numberEnd.toLongOrNull()
                                         ?: throw IllegalArgumentException("Angka akhir tidak valid.")
-                                    if (start < 0 || end < start || end - start >= 100_000) {
+                                    if (start < 0 || end < start || end - start >= 99_999) {
                                         throw IllegalArgumentException("Rentang harus berurutan dan maksimal 100.000 kandidat.")
                                     }
                                     val width = numberStart.length
