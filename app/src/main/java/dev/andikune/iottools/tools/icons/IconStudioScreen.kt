@@ -115,7 +115,7 @@ fun IconStudioScreen() {
                         iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
                             if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
                             val root = JSONObject(r.body?.string().orEmpty())
-                            parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { catalog.putIfAbsent(it.id, it) }
+                            parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { icon -> if (!catalog.containsKey(icon.id)) catalog[icon.id] = icon }
                         }
                     }
                     catalog.values.toList()
