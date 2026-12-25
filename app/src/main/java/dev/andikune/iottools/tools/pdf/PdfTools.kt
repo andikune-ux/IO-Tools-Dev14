@@ -258,7 +258,7 @@ fun PdfTools() {
                                     val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
                                     withContext(Dispatchers.IO) {
                                         context.contentResolver.openInputStream(listUri)?.bufferedReader()?.useLines { lines ->
-                                            lines.map { it.trimEnd('\\r') }.take(100_000).toList()
+                                            lines.map { it.trimEnd('\r') }.take(99_999).toList()
                                         } ?: throw IllegalStateException("Wordlist tidak dapat dibaca.")
                                     }
                                 } else {
