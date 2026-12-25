@@ -582,7 +582,22 @@ suspend fun trimVideoFast(context: Context, uri: Uri, startMs: Long, endMs: Long
                 info.offset = 0
                 info.size = size
                 info.presentationTimeUs = timeUs - outputStartUs
-                info.flags = extractor.sampleFlags
+                // MediaExtractor and MediaCodec use different flag namespaces.
+                // Encrypted samples cannot be copied by MediaMuxer without crypto metadata.
+                val sampleFlags = extractor.sampleFlags
+                if (sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED != 0) {
+                    throw IllegalStateException("Sample media terenkripsi tidak dapat dipotong secara lossless.")
+                }
+                info.flags = if (sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME != 0
+                ) {
+                    info.flags = info.flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                }
                 mux.writeSampleData(muxTrack, buffer, info)
                 sampleCount++
                 if (trackMime[sourceTrack]?.startsWith("video/") == true) videoSampleCount++
