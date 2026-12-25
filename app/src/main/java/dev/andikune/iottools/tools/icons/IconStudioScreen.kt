@@ -55,7 +55,7 @@ import java.net.URLEncoder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "")
+private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "", val category: String = "")
 private data class InkStroke(val points: List<Offset>)
 private data class PendingIconExport(val name: String, val mime: String, val text: String, val bytes: ByteArray?)
 
@@ -140,7 +140,8 @@ fun IconStudioScreen() {
                     ?: licenseInfo?.optString("spdx")?.takeIf { !it.isNullOrBlank() }
                     ?: "Tidak diketahui"
                 val author = info?.optJSONObject("author")?.optString("name").orEmpty()
-                IconResult(id, parts[0], parts[1], license, author)
+                val category = info?.optString("category").orEmpty()
+                IconResult(id, parts[0], parts[1], license, author, category)
             }
         }
 
@@ -323,7 +324,7 @@ fun IconStudioScreen() {
         }
         val token = ++requestToken
         val sketchSnapshot = strokes.toList()
-        val candidates = results.take(48)
+        val candidates = results.take(200)
         scope.launch {
             loading = true
             notice = "Mencocokkan sketsa dengan ikon yang sudah dimuat…"
@@ -386,7 +387,7 @@ fun IconStudioScreen() {
             }
             if (token == requestToken) {
                 results = ranked.map { it.first }
-                notice = "Hasil visual dibandingkan dari " + ranked.size + " ikon yang telah dimuat. Cari kata kunci lain untuk mengganti kumpulan kandidat."
+                notice = "Pencocokan visual membandingkan hingga 200 kandidat dari hasil pencarian global yang telah dimuat. Gunakan kata kunci untuk memperluas kumpulan kandidat."
                 loading = false
             }
         }
@@ -465,10 +466,10 @@ fun IconStudioScreen() {
         }
         Text("Kategori koleksi • pilih lebih dari satu", color = Color(0xFF9AA6B7), fontSize = 9.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            results.map { it.prefix }.distinct().sorted().take(24).forEach { prefix ->
-                FilterChip(selected = prefix in selectedCategories, onClick = {
-                    if (prefix in selectedCategories) selectedCategories.remove(prefix) else selectedCategories.add(prefix)
-                }, label = { Text(prefix, fontSize = 9.sp) })
+            results.map { it.category.ifBlank { it.prefix } }.distinct().sorted().take(24).forEach { category ->
+                FilterChip(selected = category in selectedCategories, onClick = {
+                    if (category in selectedCategories) selectedCategories.remove(category) else selectedCategories.add(category)
+                }, label = { Text(category, fontSize = 9.sp) })
             }
             if (selectedCategories.isNotEmpty()) TextButton(onClick = { selectedCategories.clear() }) { Text("Reset", fontSize = 9.sp) }
         }
@@ -504,7 +505,7 @@ fun IconStudioScreen() {
             else -> results
         }
         val shown = baseShown.filter { item ->
-            val categoryMatch = selectedCategories.isEmpty() || item.prefix in selectedCategories
+            val categoryMatch = selectedCategories.isEmpty() || item.category.ifBlank { item.prefix } in selectedCategories
             val variantMatch = selectedVariants.isEmpty() || selectedVariants.any { variant ->
                 when (variant) {
                     "Filled" -> item.name.contains("filled", true) || item.name.contains("solid", true)
