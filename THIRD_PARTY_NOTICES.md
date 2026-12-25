@@ -59,3 +59,14 @@ IO Tools vendors the Apache-2.0 `terminal-view` and `terminal-emulator` modules 
 - Runtime: launches only Android's system shell at `/system/bin/sh`; it does not execute downloaded binaries from the app's writable data directory.
 
 The upstream Apache-2.0 license text is included in `app/licenses/Apache-2.0-Terminal-Emulator.txt`. No Termux app code or Termux package bootstrap is included.
+
+## AndroidSVG
+
+Icon Studio uses AndroidSVG to render SVG icon data into raster images for PNG and JPG export.
+
+- Upstream: https://github.com/BigBadaboom/androidsvg
+- Version: 1.4
+- Dependency: `com.caverock:androidsvg-aar:1.4`
+- License: Apache License 2.0
+
+Icon data is retrieved on demand from the Iconify API. Each icon collection retains its own license and author metadata; the tool displays the collection license when available. Iconify does not grant a blanket license over every third-party icon set.
