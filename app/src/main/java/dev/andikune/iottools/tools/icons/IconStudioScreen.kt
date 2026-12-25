@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +58,22 @@ import java.util.zip.ZipOutputStream
 private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "")
 private data class InkStroke(val points: List<Offset>)
 private data class PendingIconExport(val name: String, val mime: String, val text: String, val bytes: ByteArray?)
+
+@Composable
+private fun IconSvgPreview(source: String, modifier: Modifier = Modifier) {
+    var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(source) {
+        bitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                if (source.isBlank()) null else Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888).also { target ->
+                    SVG.getFromString(source.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(target))
+                }
+            }.getOrNull()
+        }
+    }
+    bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Pratinjau ikon", modifier = modifier) }
+}
+
 private val iconClient by lazy { OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
 
 @Composable
@@ -581,8 +599,8 @@ fun IconStudioScreen() {
         AlertDialog(onDismissRequest = { selected = null; svg = "" }, title = { Text(item.id) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (svg.isBlank()) CircularProgressIndicator() else {
-                    Text("Pratinjau ikon • " + svg.length + " karakter SVG", fontSize = 10.sp)
-                    Text(svg.take(260), color = Color(0xFF9AA6B7), fontSize = 8.sp, maxLines = 4)
+                    IconSvgPreview(svg, Modifier.size(76.dp).align(Alignment.CenterHorizontally))
+                    Text("Pratinjau SVG • " + svg.length + " karakter", fontSize = 10.sp)
                 }
                 if (similarResults.isNotEmpty()) {
                     Text("Ikon serupa dari berbagai koleksi", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -600,6 +618,7 @@ fun IconStudioScreen() {
                     listOf("SVG", "Symbol", "PNG", "JPG", "Data URL", "CSS", "UnoCSS", "Unplugin", "React", "Vue", "Svelte", "Solid", "Qwik", "Astro", "React Native").forEach { FilterChip(selected = format == it, onClick = { format = it }, label = { Text(it, fontSize = 9.sp) }) }
                 }
                 Button(onClick = {
+                    codePreview = ""
                     val colored = svg.replace("currentColor", color)
                     when (format) {
                         "SVG" -> export(item.name + ".svg", "image/svg+xml", colored)
