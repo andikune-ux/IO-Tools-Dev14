@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -604,56 +605,110 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
         }
         Spacer(modifier = Modifier.height(12.dp))
 
-        androidx.compose.foundation.lazy.LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            if (filteredTools.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Tools tidak ditemukan", color = TextSecondary, fontSize = 13.sp)
+        if (selectedSection == ToolkitSection.ALL) {
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                if (filteredTools.isEmpty()) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Tools tidak ditemukan", color = TextSecondary, fontSize = 13.sp)
+                        }
                     }
-                }
-            } else if (selectedSection != ToolkitSection.ALL || searchQuery.isNotBlank()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            selectedSection.let { if (it == ToolkitSection.ALL) "Hasil Pencarian" else it.label },
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Text("${filteredTools.size} modul", color = TextMuted, fontSize = 10.sp)
-                    }
-                }
-                items(filteredTools, key = { it.name }) { tool ->
-                    ToolkitToolRow(tool = tool, onClick = { onSelectCategory(tool) })
-                }
-            } else {
-                sections.filter { it != ToolkitSection.ALL }.forEach { section ->
-                    val sectionTools = filteredTools.filter { it.toolkitSection() == section }
-                    if (sectionTools.isNotEmpty()) {
-                        item(key = "section-${section.name}") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                } else {
+                    items(filteredTools, key = { it.name }) { tool ->
+                        Surface(
+                            onClick = { onSelectCategory(tool) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = SlateElevated,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SlateBorder),
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth().height(104.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(section.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("${sectionTools.size} modul", color = TextMuted, fontSize = 10.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(tool.color.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tool.icon,
+                                            contentDescription = tool.label,
+                                            tint = tool.color,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = tool.label,
+                                        color = TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        lineHeight = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Text(
+                                    text = tool.description,
+                                    color = TextSecondary,
+                                    fontSize = 8.sp,
+                                    lineHeight = 10.sp,
+                                    maxLines = 2
+                                )
                             }
                         }
-                        items(sectionTools, key = { it.name }) { tool ->
-                            ToolkitToolRow(tool = tool, onClick = { onSelectCategory(tool) })
+                    }
+                }
+            }
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                if (filteredTools.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Tools tidak ditemukan", color = TextSecondary, fontSize = 13.sp)
                         }
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                selectedSection.label,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text("${filteredTools.size} modul", color = TextMuted, fontSize = 10.sp)
+                        }
+                    }
+                    items(filteredTools, key = { it.name }) { tool ->
+                        ToolkitToolRow(tool = tool, onClick = { onSelectCategory(tool) })
                     }
                 }
             }
