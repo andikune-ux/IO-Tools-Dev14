@@ -138,7 +138,8 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
     NETWORK("Network Recon", "IP Lookup, DNS, Live Ping, SSL", Icons.Default.Wifi, PrimaryIndigoLight),
     PRIVACY("Privacy Vault", "Password, Notes, 2FA Authenticator", Icons.Default.Security, AccentPurple),
     MEDIA("Audio & Video", "Trim, Extract MP3, Video ke GIF", Icons.Default.VideoLibrary, AccentAmber),
-    LINK_BYPASS("Short Link Bypass", "Temukan URL tujuan tautan pendek", Icons.Default.Link, AccentEmerald)
+    LINK_BYPASS("Short Link Bypass", "Temukan URL tujuan tautan pendek", Icons.Default.Link, AccentEmerald),
+    BYPASS_PDF("Bypass PDF", "Pulihkan password dan buka PDF terkunci", Icons.Default.LockOpen, AccentRose)
 }
 
 @Composable
@@ -239,6 +240,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
                                     ToolCategory.PRIVACY -> PrivacyTools()
                                     ToolCategory.MEDIA -> MediaTools()
                                     ToolCategory.LINK_BYPASS -> LinkBypassScreen()
+                                    ToolCategory.BYPASS_PDF -> PdfTools(initialSubTool = 6)
                                 }
                             }
                         }
@@ -462,6 +464,7 @@ private fun toolTitleAccent(category: ToolCategory): Color = when (category) {
     ToolCategory.PRIVACY -> Color(0xFFC0A9D9)      // matte violet
     ToolCategory.MEDIA -> Color(0xFFE5C18B)        // matte sand
     ToolCategory.LINK_BYPASS -> Color(0xFF9BCBB0)  // matte green
+    ToolCategory.BYPASS_PDF -> Color(0xFFE5A9A9)    // matte rose
 }
 
 private enum class ToolkitSection(val label: String) {
@@ -483,7 +486,8 @@ private fun ToolCategory.toolkitSection(): ToolkitSection = when (this) {
     ToolCategory.INSTAGRAM,
     ToolCategory.TERABOX,
     ToolCategory.UC_BROWSER -> ToolkitSection.DOWNLOADER
-    ToolCategory.LINK_BYPASS -> ToolkitSection.BYPASS
+    ToolCategory.LINK_BYPASS,
+    ToolCategory.BYPASS_PDF -> ToolkitSection.BYPASS
     ToolCategory.MEDIA -> ToolkitSection.MEDIA
     ToolCategory.IMAGE -> ToolkitSection.IMAGE
     ToolCategory.ICON_STUDIO -> ToolkitSection.UTILITY
