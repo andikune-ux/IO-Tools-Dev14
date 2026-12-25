@@ -116,6 +116,9 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("icon_studio", Context.MODE_PRIVATE)
         uri.getQueryParameter("draw")?.let { prefs.edit().putString("shared_draw", it).apply() }
         uri.getQueryParameter("bag")?.let { prefs.edit().putString("shared_bag", it).apply() }
+        if (uri.getQueryParameter("draw") != null || uri.getQueryParameter("bag") != null) {
+            prefs.edit().putBoolean("open_icon_studio", true).apply()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -167,6 +170,14 @@ fun MainAppScreen(initialCrashLog: String? = null) {
     var currentTab by rememberSaveable { mutableStateOf(MainNavigationTab.DASHBOARD) }
     var selectedCategory by rememberSaveable { mutableStateOf<ToolCategory?>(null) }
     val navigationStateHolder = rememberSaveableStateHolder()
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("icon_studio", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("open_icon_studio", false)) {
+            currentTab = MainNavigationTab.ALL_TOOLS
+            selectedCategory = ToolCategory.ICON_STUDIO
+            prefs.edit().remove("open_icon_studio").apply()
+        }
+    }
 
     var showDownloadManager by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showDownloadManager || selectedCategory != null || currentTab != MainNavigationTab.DASHBOARD) {
