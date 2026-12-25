@@ -52,6 +52,7 @@ import dev.andikune.iottools.DeviceCommandCenterScreen
 import dev.andikune.iottools.builder.WebToApkScreen
 import dev.andikune.iottools.tools.data.DataHashTools
 import dev.andikune.iottools.tools.image.ImageTools
+import dev.andikune.iottools.tools.icons.IconStudioScreen
 import dev.andikune.iottools.tools.media.MediaTools
 import dev.andikune.iottools.tools.network.NetworkTools
 import dev.andikune.iottools.tools.pdf.PdfTools
@@ -130,6 +131,7 @@ enum class ToolCategory(val label: String, val description: String, val icon: Im
     UC_BROWSER("UC Browser Downloader", "Unduh video UC Drive publik dan tautan HTTPS langsung", Icons.Default.CloudDownload, AccentCyan),
     QR_BARCODE("QR & Barcode", "Generator, Code128, Scanner", Icons.Default.QrCode, AccentCyan),
     IMAGE("Studio Gambar", "Compress, Resize, Convert, EXIF", Icons.Default.Image, AccentCyan),
+    ICON_STUDIO("Icon Studio", "Gambar untuk mencari ikon dan ekspor berbagai format", Icons.Default.Draw, AccentPurple),
     PDF("Dokumen PDF", "Merge, Split, Protect, Rotate", Icons.Default.PictureAsPdf, AccentAmber),
     DATA_HASH("File & Hash", "SHA-256, MD5, Base64, Rename", Icons.Default.DataObject, AccentEmerald),
     NETWORK("Network Recon", "IP Lookup, DNS, Live Ping, SSL", Icons.Default.Wifi, PrimaryIndigoLight),
@@ -229,6 +231,7 @@ fun MainAppScreen(initialCrashLog: String? = null) {
                                     ToolCategory.UC_BROWSER -> UcBrowserDownloaderScreen()
                                     ToolCategory.QR_BARCODE -> QrBarcodeTools()
                                     ToolCategory.IMAGE -> ImageTools()
+                                    ToolCategory.ICON_STUDIO -> IconStudioScreen()
                                     ToolCategory.PDF -> PdfTools()
                                     ToolCategory.DATA_HASH -> DataHashTools()
                                     ToolCategory.NETWORK -> NetworkTools()
@@ -451,6 +454,7 @@ private fun toolTitleAccent(category: ToolCategory): Color = when (category) {
     ToolCategory.UC_BROWSER -> Color(0xFF9DCDBF)   // matte mint
     ToolCategory.QR_BARCODE -> Color(0xFFE8B77F)   // matte amber
     ToolCategory.IMAGE -> Color(0xFFA9C5E8)        // matte blue
+    ToolCategory.ICON_STUDIO -> Color(0xFFC0A9D9)   // matte violet
     ToolCategory.PDF -> Color(0xFFE5A9A9)           // matte rose
     ToolCategory.DATA_HASH -> Color(0xFFB5D29A)    // matte lime
     ToolCategory.NETWORK -> Color(0xFF9EC7D8)      // matte teal
@@ -481,6 +485,7 @@ private fun ToolCategory.toolkitSection(): ToolkitSection = when (this) {
     ToolCategory.LINK_BYPASS -> ToolkitSection.BYPASS
     ToolCategory.MEDIA -> ToolkitSection.MEDIA
     ToolCategory.IMAGE -> ToolkitSection.IMAGE
+    ToolCategory.ICON_STUDIO -> ToolkitSection.UTILITY
     ToolCategory.PDF -> ToolkitSection.DOCUMENT
     ToolCategory.QR_BARCODE,
     ToolCategory.DATA_HASH -> ToolkitSection.UTILITY
@@ -521,7 +526,7 @@ fun ModernToolsGridScreen(onSelectCategory: (ToolCategory) -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
         CyberTerminalHeader(
             title = "All-in-One Toolkit",
-            subtitle = "14 Modul Utilitas & Media Downloader Pro",
+            subtitle = "15 Modul Utilitas & Media Downloader Pro",
             statusText = "READY",
             statusColor = AccentEmerald
         )
