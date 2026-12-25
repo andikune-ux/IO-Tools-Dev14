@@ -1,5 +1,7 @@
 package dev.andikune.iottools.tools.pdf
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -57,6 +59,7 @@ fun PdfTools(initialSubTool: Int = 5) {
     var numberStart by remember { mutableStateOf("0") }
     var numberEnd by remember { mutableStateOf("9999") }
     var recoveryProgress by remember { mutableStateOf("") }
+    var recoveryDone by remember { mutableIntStateOf(0) }
     var recoveryTotal by remember { mutableIntStateOf(0) }
     var recoveryStartedAt by remember { mutableStateOf(0L) }
     var recoveryElapsedMs by remember { mutableStateOf(0L) }
@@ -309,6 +312,22 @@ fun PdfTools(initialSubTool: Int = 5) {
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
+                        val attemptsPerSecond = if (recoveryElapsedMs > 0L) {
+                            recoveryDone * 1000.0 / recoveryElapsedMs
+                        } else 0.0
+                        Text(
+                            "Kecepatan: ${String.format(Locale.US, "%.1f", attemptsPerSecond)} password/detik",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                        val remaining = if (attemptsPerSecond > 0.0 && recoveryTotal >= recoveryDone) {
+                            (((recoveryTotal - recoveryDone) / attemptsPerSecond) * 1000.0).toLong()
+                        } else null
+                        Text(
+                            "Estimasi sisa: ${remaining?.let(::formatRecoveryDuration) ?: "Menghitung..."}",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
                     }
                     recoveredPassword?.let { password ->
                         Spacer(modifier = Modifier.height(10.dp))
@@ -328,6 +347,15 @@ fun PdfTools(initialSubTool: Int = 5) {
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Password PDF", password))
+                                Toast.makeText(context, "Password disalin", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Text("SALIN PASSWORD", color = AccentEmerald, fontSize = 10.sp)
+                        }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     CyberButton(
@@ -337,6 +365,7 @@ fun PdfTools(initialSubTool: Int = 5) {
                             val uri = selectedUri ?: return@CyberButton
                             recoveredPassword = null
                             recoveryProgress = "0 / 0"
+                            recoveryDone = 0
                             recoveryTotal = 0
                             recoveryStartedAt = System.currentTimeMillis()
                             recoveryElapsedMs = 0L
@@ -370,6 +399,7 @@ fun PdfTools(initialSubTool: Int = 5) {
                                     candidates,
                                     "${outputBase(uri)}_unlocked.pdf"
                                 ) { done, total ->
+                                    recoveryDone = done
                                     recoveryTotal = total
                                     recoveryProgress = "$done / $total"
                                 }
