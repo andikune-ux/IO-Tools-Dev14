@@ -75,6 +75,20 @@ private fun svgSymbol(source: String, symbolId: String): String {
     return "<symbol id=\"" + safeId + "\" viewBox=\"" + svgViewBox(source) + "\">" + body + "</symbol>"
 }
 
+private fun classifySvgVariants(source: String): Set<String> {
+    val fills = Regex("""fill\s*=\s*["']([^"']+)["']""").findAll(source).map { it.groupValues[1].lowercase() }.toSet()
+    val hasStroke = Regex("""stroke\s*=""").containsMatchIn(source) || fills.contains("none")
+    val opacityLayers = Regex("""opacity\s*=""").containsMatchIn(source) || Regex("""fill-opacity\s*=""").containsMatchIn(source)
+    val drawableCount = Regex("""<(path|circle|rect|polygon|ellipse|line)\b""").findAll(source).count()
+    val explicitColors = fills.filter { it != "currentcolor" && it != "none" && it != "black" }.toSet()
+    return buildSet {
+        if (hasStroke) add("Line")
+        if (drawableCount > 1 && opacityLayers) add("Duotone")
+        if (explicitColors.size > 1) add("Color")
+        if (isEmpty()) add("Filled")
+    }
+}
+
 private fun iconCacheFile(context: Context, id: String): File {
     val directory = File(context.filesDir, "icon_studio_cache")
     if (!directory.exists()) directory.mkdirs()
@@ -283,20 +297,56 @@ fun IconStudioScreen() {
             }
             if (token == iconLoadToken && selected?.id == icon.id) {
                 svg = loadedSvg
-                if (loadedSvg.isNotBlank()) withContext(Dispatchers.IO) { runCatching { cacheFile.writeText(loadedSvg) } }
+                if (loadedSvg.isNotBlank()) {
+                    withContext(Dispatchers.IO) { runCatching { cacheFile.writeText(loadedSvg) } }
+                    prefs.edit().putStringSet("variants:" + icon.id, classifySvgVariants(loadedSvg)).apply()
+                }
                 if (loadedSvg.isBlank()) notice = "Ikon belum tersimpan untuk mode offline. Hubungkan internet lalu buka ikon ini sekali."
             }
             // Cari ikon terkait secara global, bukan hanya di koleksi yang sama.
             val related = withContext(Dispatchers.IO) {
                 runCatching {
-                    val term = icon.name.replace('-', ' ').split(' ').firstOrNull().orEmpty()
-                    if (term.isBlank()) emptyList() else {
-                        val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=18"
-                        iconClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                    val term = icon.name.replace('-', ' ').trim()
+                    if (term.isBlank() || loadedSvg.isBlank()) emptyList() else {
+                        val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=48"
+                        val candidates = iconClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
                             if (!response.isSuccessful) emptyList() else {
                                 val root = JSONObject(response.body?.string().orEmpty())
-                                parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).filter { it.id != icon.id }.take(8)
+                                parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).filter { it.id != icon.id }
                             }
+                        }
+                        fun svgMask(source: String): BooleanArray {
+                            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                            try {
+                                SVG.getFromString(source.replace("currentColor", "#202632")).renderToCanvas(NativeCanvas(bitmap))
+                                return BooleanArray(48 * 48) { index ->
+                                    val pixel = bitmap.getPixel(index % 48, index / 48)
+                                    android.graphics.Color.alpha(pixel) > 20 &&
+                                        (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel)) < 735
+                                }
+                            } finally { bitmap.recycle() }
+                        }
+                        val targetMask = svgMask(loadedSvg)
+                        val gate = Semaphore(permits = 6)
+                        coroutineScope {
+                            candidates.map { candidate -> async(Dispatchers.IO) {
+                                gate.withPermit {
+                                    runCatching {
+                                        val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + candidate.prefix + "/" + candidate.name + ".svg").build()).execute().use { response ->
+                                            if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
+                                            response.body?.string().orEmpty()
+                                        }
+                                        val candidateMask = svgMask(raw)
+                                        var intersection = 0
+                                        var union = 0
+                                        for (index in targetMask.indices) {
+                                            if (targetMask[index] || candidateMask[index]) union++
+                                            if (targetMask[index] && candidateMask[index]) intersection++
+                                        }
+                                        candidate to if (union == 0) 0f else intersection.toFloat() / union
+                                    }.getOrNull()
+                                }
+                            } }.awaitAll().filterNotNull().sortedByDescending { it.second }.take(8).map { it.first }
                         }
                     }
                 }.getOrDefault(emptyList())
@@ -538,7 +588,11 @@ fun IconStudioScreen() {
                                             if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
                                             response.body?.string().orEmpty()
                                         }
-                                        if (raw.isBlank()) false else iconCacheFile(context, item.id).writeText(raw).let { true }
+                                        if (raw.isBlank()) false else {
+                                            iconCacheFile(context, item.id).writeText(raw)
+                                            prefs.edit().putStringSet("variants:" + item.id, classifySvgVariants(raw)).apply()
+                                            true
+                                        }
                                     }.getOrDefault(false)
                                 }
                             } }.awaitAll().count { it }
@@ -549,7 +603,7 @@ fun IconStudioScreen() {
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Simpan hingga 100 ikon untuk offline") }
         }
-        Text("Varian • multi-select", color = Color(0xFF9AA6B7), fontSize = 9.sp)
+        Text("Varian visual dari SVG yang sudah dianalisis", color = Color(0xFF9AA6B7), fontSize = 9.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf("Line", "Filled", "Duotone", "Color").forEach { variant ->
                 FilterChip(selected = variant in selectedVariants, onClick = {
@@ -582,14 +636,8 @@ fun IconStudioScreen() {
         }
         val shown = baseShown.filter { item ->
             val categoryMatch = selectedCategories.isEmpty() || item.category.ifBlank { item.prefix } in selectedCategories
-            val variantMatch = selectedVariants.isEmpty() || selectedVariants.any { variant ->
-                when (variant) {
-                    "Filled" -> item.name.contains("filled", true) || item.name.contains("solid", true)
-                    "Duotone" -> item.name.contains("duotone", true) || item.prefix.contains("duotone", true)
-                    "Color" -> item.name.contains("color", true) || item.prefix.contains("color", true) || item.name.contains("emoji", true)
-                    else -> !item.name.contains("filled", true) && !item.name.contains("solid", true) && !item.name.contains("duotone", true) && !item.name.contains("color", true)
-                }
-            }
+            val actualVariants = prefs.getStringSet("variants:" + item.id, emptySet()) ?: emptySet()
+            val variantMatch = selectedVariants.isEmpty() || selectedVariants.any { it in actualVariants }
             categoryMatch && variantMatch
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
