@@ -270,25 +270,31 @@ object PdfEngine {
         outputName: String,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): Triple<Uri, String, Int> = withContext(Dispatchers.IO) {
-        if (candidates.size > 100_000) {
+        if (candidates.size > 99_999) {
             throw IllegalArgumentException("Maksimal 100.000 kandidat password per proses.")
         }
         ensureInit(context)
         val pdfBytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readBytes()
-            if (bytes.size > 128 * 1024 * 1024) {
-                throw IllegalArgumentException("Ukuran PDF melebihi batas pemrosesan 128 MB.")
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > 128L * 1024L * 1024L) {
+                    throw IllegalArgumentException("Ukuran PDF melebihi batas pemrosesan 128 MB.")
+                }
+                output.write(buffer, 0, count)
             }
-            bytes
+            output.toByteArray()
         } ?: throw IllegalStateException("PDF tidak dapat dibaca.")
 
         // Empty password is checked first because some PDFs only restrict permissions.
-        val attempts = buildList {
+        val attempts = LinkedHashSet<String>().apply {
             add("")
-            candidates.forEach { candidate ->
-                if (candidate.isNotEmpty() && candidate !in this) add(candidate)
-            }
-        }
+            candidates.forEach { candidate -> if (candidate.isNotEmpty()) add(candidate) }
+        }.toList()
         if (attempts.size > 100_000) {
             throw IllegalArgumentException("Daftar kandidat melebihi batas 100.000 password.")
         }
