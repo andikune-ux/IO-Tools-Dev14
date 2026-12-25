@@ -3,6 +3,8 @@ package dev.andikune.iottools.tools.pdf
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import java.util.Calendar
+import java.util.Locale
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,7 @@ import dev.andikune.iottools.ui.components.*
 import dev.andikune.iottools.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -54,6 +57,20 @@ fun PdfTools(initialSubTool: Int = 5) {
     var numberStart by remember { mutableStateOf("0") }
     var numberEnd by remember { mutableStateOf("9999") }
     var recoveryProgress by remember { mutableStateOf("") }
+    var recoveryDone by remember { mutableIntStateOf(0) }
+    var recoveryTotal by remember { mutableIntStateOf(0) }
+    var recoveryStartedAt by remember { mutableStateOf(0L) }
+    var recoveryElapsedMs by remember { mutableStateOf(0L) }
+    var recoveredPassword by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(busy, activeSubTool) {
+        while (busy && activeSubTool == 6) {
+            if (recoveryStartedAt > 0L) {
+                recoveryElapsedMs = (System.currentTimeMillis() - recoveryStartedAt).coerceAtLeast(0L)
+            }
+            delay(1000)
+        }
+    }
 
     val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -128,6 +145,9 @@ fun PdfTools(initialSubTool: Int = 5) {
             } catch (e: Exception) {
                 error = e.message ?: "Operasi PDF gagal."
             } finally {
+                if (initialSubTool == 6 && recoveryStartedAt > 0L) {
+                    recoveryElapsedMs = (System.currentTimeMillis() - recoveryStartedAt).coerceAtLeast(0L)
+                }
                 busy = false
             }
         }
@@ -198,19 +218,34 @@ fun PdfTools(initialSubTool: Int = 5) {
                         onClick = { if (!busy) singlePicker.launch(arrayOf("application/pdf")) }
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         FilterChip(
                             selected = recoveryMode == 0,
-                            onClick = { recoveryMode = 0; recoveryProgress = "" },
-                            label = { Text("Wordlist") }
+                            onClick = { recoveryMode = 0; recoveryProgress = ""; recoveredPassword = null },
+                            label = { Text("Tanggal lahir") }
                         )
                         FilterChip(
                             selected = recoveryMode == 1,
-                            onClick = { recoveryMode = 1; recoveryProgress = "" },
+                            onClick = { recoveryMode = 1; recoveryProgress = ""; recoveredPassword = null },
+                            label = { Text("Wordlist") }
+                        )
+                        FilterChip(
+                            selected = recoveryMode == 2,
+                            onClick = { recoveryMode = 2; recoveryProgress = ""; recoveredPassword = null },
                             label = { Text("Rentang angka") }
                         )
                     }
                     if (recoveryMode == 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Wordlist tanggal dibuat otomatis: 01-01-1960 sampai 31-12-2027 (format DDMMYYYY, termasuk tahun kabisat).",
+                            color = TextSecondary,
+                            fontSize = 10.sp
+                        )
+                    } else if (recoveryMode == 1) {
                         Spacer(modifier = Modifier.height(8.dp))
                         CyberSecondaryButton(
                             text = if (wordlistUri == null) "PILIH WORDLIST (.TXT)" else sourceName(wordlistUri),
@@ -242,9 +277,55 @@ fun PdfTools(initialSubTool: Int = 5) {
                             fontSize = 10.sp
                         )
                     }
-                    if (recoveryProgress.isNotBlank()) {
+                    if (busy && activeSubTool == 6) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = AccentCyan,
+                                strokeWidth = 3.dp
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("SEDANG MENCARI PASSWORD", color = AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Proses berjalan di perangkat", color = TextSecondary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    if (recoveryTotal > 0 || recoveryProgress.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Percobaan: $recoveryProgress", color = AccentCyan, fontSize = 11.sp)
+                        Text(
+                            "Kandidat: $recoveryProgress",
+                            color = AccentCyan,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            "Durasi: ${formatRecoveryDuration(recoveryElapsedMs)}",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    recoveredPassword?.let { password ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("PASSWORD DITEMUKAN", color = AccentEmerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = SlateCanvas,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                if (password.isEmpty()) "(password kosong)" else password,
+                                modifier = Modifier.padding(12.dp),
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     CyberButton(
@@ -252,34 +333,49 @@ fun PdfTools(initialSubTool: Int = 5) {
                         enabled = !busy && selectedUri != null && (recoveryMode == 1 || wordlistUri != null),
                         onClick = {
                             val uri = selectedUri ?: return@CyberButton
+                            recoveredPassword = null
+                            recoveryProgress = "0 / 0"
+                            recoveryDone = 0
+                            recoveryTotal = 0
+                            recoveryStartedAt = System.currentTimeMillis()
+                            recoveryElapsedMs = 0L
                             runOperation {
-                                val candidates = if (recoveryMode == 0) {
-                                    val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
-                                    withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(listUri)?.bufferedReader()?.useLines { lines ->
-                                            lines.map { it.trimEnd('\r') }.take(99_999).toList()
-                                        } ?: throw IllegalStateException("Wordlist tidak dapat dibaca.")
+                                val candidates = when (recoveryMode) {
+                                    0 -> buildBirthdayCandidates()
+                                    1 -> {
+                                        val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
+                                        withContext(Dispatchers.IO) {
+                                            context.contentResolver.openInputStream(listUri)?.bufferedReader()?.useLines { lines ->
+                                                lines.map { it.trimEnd('\r') }.take(99_999).toList()
+                                            } ?: throw IllegalStateException("Wordlist tidak dapat dibaca.")
+                                        }
                                     }
-                                } else {
-                                    val start = numberStart.toLongOrNull()
-                                        ?: throw IllegalArgumentException("Angka awal tidak valid.")
-                                    val end = numberEnd.toLongOrNull()
-                                        ?: throw IllegalArgumentException("Angka akhir tidak valid.")
-                                    if (start < 0 || end < start || end - start >= 99_999) {
-                                        throw IllegalArgumentException("Rentang harus berurutan dan maksimal 100.000 kandidat.")
+                                    else -> {
+                                        val start = numberStart.toLongOrNull()
+                                            ?: throw IllegalArgumentException("Angka awal tidak valid.")
+                                        val end = numberEnd.toLongOrNull()
+                                            ?: throw IllegalArgumentException("Angka akhir tidak valid.")
+                                        if (start < 0 || end < start || end - start >= 99_999) {
+                                            throw IllegalArgumentException("Rentang harus berurutan dan maksimal 100.000 kandidat.")
+                                        }
+                                        val width = numberStart.length
+                                        (start..end).map { it.toString().padStart(width, '0') }
                                     }
-                                    val width = numberStart.length
-                                    (start..end).map { it.toString().padStart(width, '0') }
                                 }
+                                recoveryTotal = candidates.size
                                 val result = PdfEngine.recoverPassword(
                                     context,
                                     uri,
                                     candidates,
                                     "${outputBase(uri)}_unlocked.pdf"
                                 ) { done, total ->
+                                    recoveryDone = done
+                                    recoveryTotal = total
                                     recoveryProgress = "$done / $total"
                                 }
-                                status = "Password ditemukan: ${if (result.second.isEmpty()) "(kosong)" else result.second} · ${result.third} percobaan."
+                                recoveredPassword = result.second
+                                recoveryElapsedMs = (System.currentTimeMillis() - recoveryStartedAt).coerceAtLeast(0L)
+                                status = "Password ditemukan · ${result.third} percobaan · durasi ${formatRecoveryDuration(recoveryElapsedMs)}."
                                 listOf(result.first)
                             }
                         }
@@ -585,6 +681,41 @@ private fun sharePdf(context: Context, uri: Uri) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
+}
+
+private fun buildBirthdayCandidates(): List<String> {
+    val calendar = Calendar.getInstance().apply {
+        clear()
+        set(1960, Calendar.JANUARY, 1, 0, 0, 0)
+    }
+    val endExclusive = Calendar.getInstance().apply {
+        clear()
+        set(2028, Calendar.JANUARY, 1, 0, 0, 0)
+    }
+    val candidates = ArrayList<String>(24_837)
+    while (calendar.before(endExclusive)) {
+        candidates += String.format(
+            Locale.US,
+            "%02d%02d%04d",
+            calendar.get(Calendar.DAY_OF_MONTH),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.YEAR)
+        )
+        calendar.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return candidates
+}
+
+private fun formatRecoveryDuration(milliseconds: Long): String {
+    val seconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val hours = seconds / 3600L
+    val minutes = (seconds % 3600L) / 60L
+    val remainingSeconds = seconds % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, remainingSeconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, remainingSeconds)
+    }
 }
 
 private fun formatBytes(bytes: Long): String {
