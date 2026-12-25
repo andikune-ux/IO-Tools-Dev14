@@ -465,7 +465,19 @@ object TeraBoxFastDownload {
                 info.offset = 0
                 info.size = size
                 info.presentationTimeUs = extractor.sampleTime
-                info.flags = extractor.sampleFlags
+                val sampleFlags = extractor.sampleFlags
+                // MediaExtractor and MediaCodec use different flag contracts.
+                // Encrypted samples cannot be safely remuxed without their crypto metadata.
+                if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) return false
+                var codecFlags = 0
+                if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                }
+                if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                    if (android.os.Build.VERSION.SDK_INT < 26) return false
+                    codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                }
+                info.flags = codecFlags
                 activeMuxer.writeSampleData(outTrack, buffer, info)
                 extractor.advance()
             }
