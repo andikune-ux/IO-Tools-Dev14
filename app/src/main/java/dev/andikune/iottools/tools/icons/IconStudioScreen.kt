@@ -1,0 +1,264 @@
+package dev.andikune.iottools.tools.icons
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas as NativeCanvas
+import android.util.Base64
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.caverock.androidsvg.SVG
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+private data class IconResult(val id: String, val prefix: String, val name: String)
+private data class InkStroke(val points: List<Offset>)
+private val iconClient by lazy { OkHttpClient() }
+
+@Composable
+fun IconStudioScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<IconResult>>(emptyList()) }
+    var selected by remember { mutableStateOf<IconResult?>(null) }
+    var svg by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("Semua") }
+    val strokes = remember { mutableStateListOf<InkStroke>() }
+    val redo = remember { mutableStateListOf<InkStroke>() }
+    val bag = remember { mutableStateListOf<IconResult>() }
+    val prefs = remember { context.getSharedPreferences("icon_studio", Context.MODE_PRIVATE) }
+    val favorites = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet()) } }
+    var fileText by remember { mutableStateOf("") }
+    var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var fileMime by remember { mutableStateOf("image/svg+xml") }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(fileMime)) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(fileBytes ?: fileText.toByteArray()) }
+            Toast.makeText(context, "File disimpan", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(context, "Gagal menyimpan file", Toast.LENGTH_SHORT).show() }
+    }
+    fun export(name: String, mime: String, text: String = "", bytes: ByteArray? = null) {
+        fileText = text; fileBytes = bytes; fileMime = mime; save.launch(name)
+    }
+    fun share(text: String) {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
+        }, "Bagikan"))
+    }
+    fun search(term: String) {
+        if (term.isBlank()) return
+        scope.launch {
+            loading = true; notice = ""
+            val response = withContext(Dispatchers.IO) {
+                runCatching {
+                    val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=64"
+                    iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
+                        if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                        JSONObject(r.body?.string().orEmpty()).optJSONArray("icons")
+                    }
+                }
+            }
+            results = response.getOrNull()?.let { a -> (0 until a.length()).mapNotNull { i ->
+                val id = a.optString(i); val p = id.split(":", limit = 2)
+                if (p.size == 2) IconResult(id, p[0], p[1]) else null
+            } }.orEmpty()
+            if (response.isFailure) notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
+            else if (results.isEmpty()) notice = "Ikon tidak ditemukan"
+            loading = false
+        }
+    }
+    fun openIcon(icon: IconResult) {
+        selected = icon; svg = ""
+        scope.launch {
+            svg = withContext(Dispatchers.IO) {
+                runCatching {
+                    iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + icon.prefix + "/" + icon.name + ".svg").build()).execute().use {
+                        if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
+                        it.body?.string().orEmpty()
+                    }
+                }.getOrDefault("")
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color(0xFF11151D)).padding(horizontal = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text("Icon Studio", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Gambar, cari, simpan, dan ekspor ikon", color = Color(0xFF9AA6B7), fontSize = 10.sp)
+            }
+            Row {
+                IconButton(onClick = { tab = "Favorit" }) { Icon(Icons.Default.Favorite, "Favorit", tint = Color(0xFFE7A5B5)) }
+                IconButton(onClick = { tab = "Bag" }) { BadgedBox(badge = { if (bag.isNotEmpty()) Badge { Text(bag.size.toString()) } }) { Icon(Icons.Default.ShoppingBag, "Bag", tint = Color(0xFFE6C58C)) } }
+            }
+        }
+        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Cari ikon: home, arrow, camera...", fontSize = 12.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = { IconButton(onClick = { search(query) }) { Icon(Icons.Default.ArrowForward, "Cari") } },
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF9CB6E8), unfocusedBorderColor = Color(0xFF394252), focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = Color(0xFF1B2230), unfocusedContainerColor = Color(0xFF1B2230)))
+        Text("Area sketsa", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFF8F8F5)).border(1.dp, Color(0xFF394252), RoundedCornerShape(15.dp))) {
+            Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
+                detectDragGestures(onDragStart = { strokes.add(InkStroke(listOf(it))); redo.clear() }, onDrag = { change, _ ->
+                    change.consume()
+                    if (strokes.isNotEmpty()) { val last = strokes.last(); strokes[strokes.lastIndex] = last.copy(points = last.points + change.position) }
+                })
+            }) {
+                strokes.forEach { s ->
+                    if (s.points.size == 1) drawCircle(Color(0xFF202632), 3.dp.toPx(), s.points.first())
+                    else {
+                        val path = Path().apply { moveTo(s.points.first().x, s.points.first().y); s.points.drop(1).forEach { lineTo(it.x, it.y) } }
+                        drawPath(path, Color(0xFF202632), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+                    }
+                }
+            }
+            if (strokes.isEmpty()) Text("Gambar bentuk ikon di sini", color = Color(0xFF87909D), modifier = Modifier.align(Alignment.Center), fontSize = 12.sp)
+            Row(Modifier.align(Alignment.BottomEnd).padding(7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                SmallFloatingActionButton(onClick = { if (strokes.isNotEmpty()) redo.add(strokes.removeAt(strokes.lastIndex)) }, containerColor = Color.White) { Icon(Icons.Default.Undo, "Undo", tint = Color.DarkGray) }
+                SmallFloatingActionButton(onClick = { if (redo.isNotEmpty()) strokes.add(redo.removeAt(redo.lastIndex)) }, containerColor = Color.White) { Icon(Icons.Default.Redo, "Redo", tint = Color.DarkGray) }
+                SmallFloatingActionButton(onClick = { strokes.clear(); redo.clear() }, containerColor = Color.White) { Icon(Icons.Default.Delete, "Hapus", tint = Color.DarkGray) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Button(onClick = { search(query.ifBlank { if (strokes.size > 1) "shape" else "line" }) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8FA9D9))) {
+                Icon(Icons.Default.Draw, null); Spacer(Modifier.width(5.dp)); Text("Cari ikon")
+            }
+            OutlinedButton(onClick = { share("Sketsa Icon Studio: " + strokes.joinToString(";") { s -> s.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }) }) { Icon(Icons.Default.Share, "Bagikan sketsa") }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Semua", "Line", "Filled", "Duotone", "Color", "Favorit", "Bag").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it, fontSize = 10.sp) }) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (tab == "Bag") "Bag ikon" else if (tab == "Favorit") "Favorit" else "Hasil pencarian", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text((if (tab == "Bag") bag.size else if (tab == "Favorit") favorites.size else results.size).toString() + " ikon", color = Color(0xFF9AA6B7), fontSize = 10.sp)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9CB6E8))
+        if (notice.isNotEmpty()) Text(notice, color = Color(0xFFE6A5A5), fontSize = 10.sp)
+        val shown = when (tab) { "Bag" -> bag.toList(); "Favorit" -> results.filter { favorites.contains(it.id) }; else -> results }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
+            items(shown, key = { it.id }) { item ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Color(0xFF1B2230)).clickable { openIcon(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF293346)), contentAlignment = Alignment.Center) { Text(item.name.take(1).uppercase(), color = Color(0xFFB7C8E8), fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                    Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                        Text(item.name.replace('-', ' '), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(item.prefix, color = Color(0xFF9AA6B7), fontSize = 9.sp)
+                    }
+                    IconButton(onClick = { if (bag.any { it.id == item.id }) bag.removeAll { it.id == item.id } else bag.add(item) }) { Icon(Icons.Default.AddShoppingCart, "Bag", tint = Color(0xFFE6C58C)) }
+                    IconButton(onClick = { if (favorites.contains(item.id)) favorites.remove(item.id) else favorites.add(item.id); prefs.edit().putStringSet("favorites", favorites.toSet()).apply() }) { Icon(Icons.Default.Favorite, "Favorit", tint = if (favorites.contains(item.id)) Color(0xFFE7A5B5) else Color(0xFF657184)) }
+                }
+            }
+        }
+        if (tab == "Bag" && bag.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedButton(onClick = { share(bag.joinToString("\n") { "https://api.iconify.design/" + it.prefix + "/" + it.name + ".svg" }) }, modifier = Modifier.weight(1f)) { Text("Bagikan Bag") }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val bytes = withContext(Dispatchers.IO) {
+                        ByteArrayOutputStream().use { buffer ->
+                            ZipOutputStream(buffer).use { zip ->
+                                bag.forEach { item ->
+                                    val raw = runCatching { iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.bytes() ?: byteArrayOf() } }.getOrDefault(byteArrayOf())
+                                    zip.putNextEntry(ZipEntry(item.id.replace(':', '-') + ".svg")); zip.write(raw); zip.closeEntry()
+                                }
+                            }
+                            buffer.toByteArray()
+                        }
+                    }
+                    export("icon-bag.zip", "application/zip", bytes = bytes)
+                }
+            }, modifier = Modifier.weight(1f)) { Text("Ekspor ZIP SVG") }
+        }
+    }
+
+    selected?.let { item ->
+        AlertDialog(onDismissRequest = { selected = null; svg = "" }, title = { Text(item.id) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (svg.isBlank()) CircularProgressIndicator() else Text("SVG siap diekspor • " + svg.length + " karakter", fontSize = 10.sp)
+                var format by remember(item.id) { mutableStateOf("SVG") }
+                var color by remember(item.id) { mutableStateOf("#202632") }
+                OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("Warna ikon") }, singleLine = true)
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("SVG", "Symbol", "PNG", "JPG", "Data URL", "CSS", "UnoCSS", "React", "Vue", "Svelte", "Solid", "Qwik", "Astro", "React Native").forEach { FilterChip(selected = format == it, onClick = { format = it }, label = { Text(it, fontSize = 9.sp) }) }
+                }
+                Button(onClick = {
+                    val colored = svg.replace("currentColor", color)
+                    when (format) {
+                        "SVG" -> export(item.name + ".svg", "image/svg+xml", colored)
+                        "Symbol" -> export(item.name + "-symbol.svg", "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"><symbol id=\"" + item.name + "\" viewBox=\"0 0 24 24\">" + colored.substringAfter('>').substringBeforeLast("</svg>") + "</symbol></svg>")
+                        "PNG", "JPG" -> runCatching {
+                            val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                            val canvas = NativeCanvas(bitmap)
+                            if (format == "JPG") canvas.drawColor(android.graphics.Color.WHITE)
+                            SVG.getFromString(colored).renderToCanvas(canvas)
+                            val stream = ByteArrayOutputStream()
+                            bitmap.compress(if (format == "JPG") Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 95, stream)
+                            export(item.name + if (format == "JPG") ".jpg" else ".png", if (format == "JPG") "image/jpeg" else "image/png", bytes = stream.toByteArray())
+                        }.onFailure { Toast.makeText(context, "Konversi gagal", Toast.LENGTH_SHORT).show() }
+                        "Data URL" -> {
+                            val data = "data:image/svg+xml;base64," + Base64.encodeToString(colored.toByteArray(), Base64.NO_WRAP)
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Data URL", data))
+                        }
+                        "CSS" -> export(item.name + ".css", "text/css", ".icon-" + item.name.replace('-', '_') + " { mask: url('data:image/svg+xml," + URLEncoder.encode(colored, "UTF-8") + "') center/contain no-repeat; }")
+                        else -> {
+                            val snippet = when (format) {
+                                "UnoCSS" -> "<" + item.prefix + "-" + item.name + " />"
+                                "React" -> "export const Icon = () => <svg viewBox=\"0 0 24 24\">{/* SVG */}</svg>;"
+                                "Vue" -> "<template><svg viewBox=\"0 0 24 24\"><!-- SVG --></svg></template>"
+                                "Svelte" -> "<svg viewBox=\"0 0 24 24\"><!-- SVG --></svg>"
+                                "Solid" -> "const Icon = () => <svg viewBox=\"0 0 24 24\" />;"
+                                "Qwik" -> "export const Icon = component$(() => <svg viewBox=\"0 0 24 24\" />);"
+                                "Astro" -> "---\n---\n<svg viewBox=\"0 0 24 24\"></svg>"
+                                else -> "import Svg from 'react-native-svg'; export default () => <Svg viewBox=\"0 0 24 24\" />;"
+                            }
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(format, snippet))
+                        }
+                    }
+                    Toast.makeText(context, "Format diproses", Toast.LENGTH_SHORT).show()
+                }, enabled = svg.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Salin / Simpan") }
+                OutlinedButton(onClick = { share("Ikon " + item.id + "\nhttps://api.iconify.design/" + item.prefix + "/" + item.name + ".svg") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(5.dp)); Text("Bagikan tautan ikon") }
+            }
+        }, confirmButton = { TextButton(onClick = { selected = null; svg = "" }) { Text("Tutup") } })
+    }
+}
