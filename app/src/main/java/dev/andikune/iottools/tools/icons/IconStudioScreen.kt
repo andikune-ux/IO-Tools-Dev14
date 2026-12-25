@@ -86,34 +86,76 @@ fun IconStudioScreen() {
             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
         }, "Bagikan"))
     }
-    fun search(term: String) {
-        if (term.isBlank()) return
+    fun parseIcons(icons: org.json.JSONArray?, collections: JSONObject?): List<IconResult> =
+        (0 until (icons?.length() ?: 0)).mapNotNull { index ->
+            val id = icons?.optString(index).orEmpty()
+            val parts = id.split(":", limit = 2)
+            if (parts.size != 2) null else {
+                val info = collections?.optJSONObject(parts[0])
+                val licenseInfo = info?.optJSONObject("license")
+                val license = licenseInfo?.optString("title")?.takeIf { !it.isNullOrBlank() }
+                    ?: licenseInfo?.optString("spdx")?.takeIf { !it.isNullOrBlank() }
+                    ?: "Tidak diketahui"
+                val author = info?.optJSONObject("author")?.optString("name").orEmpty()
+                IconResult(id, parts[0], parts[1], license, author)
+            }
+        }
+
+    fun loadCatalog() {
+        if (loading) return
         scope.launch {
-            loading = true; notice = ""
+            loading = true
+            notice = "Memuat katalog ikon awal…"
+            val response = withContext(Dispatchers.IO) {
+                runCatching {
+                    val catalog = linkedMapOf<String, IconResult>()
+                    // Ambil beberapa kelompok populer agar katalog bisa dijelajahi tanpa kata kunci.
+                    listOf("home", "user", "settings", "arrow", "camera", "file").forEach { term ->
+                        val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=40"
+                        iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
+                            if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                            val root = JSONObject(r.body?.string().orEmpty())
+                            parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).forEach { catalog.putIfAbsent(it.id, it) }
+                        }
+                    }
+                    catalog.values.toList()
+                }
+            }
+            val loaded = response.getOrNull().orEmpty()
+            if (loaded.isNotEmpty()) {
+                results = loaded
+                notice = "Katalog awal dimuat • " + loaded.size + " ikon. Cari kata kunci untuk hasil yang lebih spesifik."
+            } else {
+                notice = "Katalog gagal dimuat: " + (response.exceptionOrNull()?.message ?: "periksa koneksi") + ". Tekan Coba lagi."
+            }
+            loading = false
+        }
+    }
+
+    fun search(term: String) {
+        if (term.isBlank()) {
+            loadCatalog()
+            return
+        }
+        scope.launch {
+            loading = true
+            notice = "Mencari ikon…"
             val response = withContext(Dispatchers.IO) {
                 runCatching {
                     val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=64"
                     iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
                         if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
                         val root = JSONObject(r.body?.string().orEmpty())
-                        Pair(root.optJSONArray("icons"), root.optJSONObject("collections"))
+                        parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections"))
                     }
                 }
             }
-            results = response.getOrNull()?.first?.let { a -> (0 until a.length()).mapNotNull { i ->
-                val id = a.optString(i); val p = id.split(":", limit = 2)
-                if (p.size == 2) {
-                    val info = response.getOrNull()?.second?.optJSONObject(p[0])
-                    val licenseInfo = info?.optJSONObject("license")
-                    val license = licenseInfo?.optString("title")?.takeIf { !it.isNullOrBlank() }
-                        ?: licenseInfo?.optString("spdx")?.takeIf { !it.isNullOrBlank() }
-                        ?: "Tidak diketahui"
-                    val author = info?.optJSONObject("author")?.optString("name").orEmpty()
-                    IconResult(id, p[0], p[1], license, author)
-                } else null
-            } }.orEmpty()
-            if (response.isFailure) notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
-            else if (results.isEmpty()) notice = "Ikon tidak ditemukan"
+            if (response.isSuccess) {
+                results = response.getOrNull().orEmpty()
+                notice = if (results.isEmpty()) "Ikon tidak ditemukan. Coba kata kunci lain." else results.size.toString() + " ikon ditemukan."
+            } else {
+                notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
+            }
             loading = false
         }
     }
@@ -130,6 +172,8 @@ fun IconStudioScreen() {
             }
         }
     }
+
+    LaunchedEffect(Unit) { if (results.isEmpty()) loadCatalog() }
 
     fun matchSketch() {
         if (strokes.isEmpty()) { search(query); return }
@@ -253,7 +297,10 @@ fun IconStudioScreen() {
             Text((if (tab == "Bag") bag.size else if (tab == "Favorit") favorites.size else results.size).toString() + " ikon", color = Color(0xFF9AA6B7), fontSize = 10.sp)
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9CB6E8))
-        if (notice.isNotEmpty()) Text(notice, color = Color(0xFFE6A5A5), fontSize = 10.sp)
+        if (notice.isNotEmpty()) {
+            Text(notice, color = if (results.isNotEmpty()) Color(0xFF9AA6B7) else Color(0xFFE6A5A5), fontSize = 10.sp)
+            if (!loading && results.isEmpty()) TextButton(onClick = { loadCatalog() }) { Text("Coba lagi") }
+        }
         val shown = when (tab) {
             "Bag" -> bag.toList()
             "Favorit" -> favorites.mapNotNull { id ->
