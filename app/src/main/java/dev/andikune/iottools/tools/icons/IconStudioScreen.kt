@@ -49,7 +49,7 @@ import java.net.URLEncoder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-private data class IconResult(val id: String, val prefix: String, val name: String)
+private data class IconResult(val id: String, val prefix: String, val name: String, val license: String = "Tidak diketahui", val author: String = "")
 private data class InkStroke(val points: List<Offset>)
 private val iconClient by lazy { OkHttpClient() }
 
@@ -95,13 +95,22 @@ fun IconStudioScreen() {
                     val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=64"
                     iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
                         if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
-                        JSONObject(r.body?.string().orEmpty()).optJSONArray("icons")
+                        val root = JSONObject(r.body?.string().orEmpty())
+                        Pair(root.optJSONArray("icons"), root.optJSONObject("collections"))
                     }
                 }
             }
-            results = response.getOrNull()?.let { a -> (0 until a.length()).mapNotNull { i ->
+            results = response.getOrNull()?.first?.let { a -> (0 until a.length()).mapNotNull { i ->
                 val id = a.optString(i); val p = id.split(":", limit = 2)
-                if (p.size == 2) IconResult(id, p[0], p[1]) else null
+                if (p.size == 2) {
+                    val info = response.getOrNull()?.second?.optJSONObject(p[0])
+                    val licenseInfo = info?.optJSONObject("license")
+                    val license = licenseInfo?.optString("title")?.takeIf { !it.isNullOrBlank() }
+                        ?: licenseInfo?.optString("spdx")?.takeIf { !it.isNullOrBlank() }
+                        ?: "Tidak diketahui"
+                    val author = info?.optJSONObject("author")?.optString("name").orEmpty()
+                    IconResult(id, p[0], p[1], license, author)
+                } else null
             } }.orEmpty()
             if (response.isFailure) notice = "Pencarian gagal: " + (response.exceptionOrNull()?.message ?: "jaringan")
             else if (results.isEmpty()) notice = "Ikon tidak ditemukan"
@@ -168,7 +177,7 @@ fun IconStudioScreen() {
                 candidates.mapNotNull { item ->
                     runCatching {
                         val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
-                            if (!it.isSuccessful) return@runCatching null
+                            if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
                             it.body?.string().orEmpty()
                         }
                         val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
@@ -284,6 +293,7 @@ fun IconStudioScreen() {
         AlertDialog(onDismissRequest = { selected = null; svg = "" }, title = { Text(item.id) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (svg.isBlank()) CircularProgressIndicator() else Text("SVG siap diekspor • " + svg.length + " karakter", fontSize = 10.sp)
+                Text("Lisensi: " + item.license + if (item.author.isBlank()) "" else " • " + item.author, fontSize = 10.sp)
                 var format by remember(item.id) { mutableStateOf("SVG") }
                 var color by remember(item.id) { mutableStateOf("#202632") }
                 OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("Warna ikon") }, singleLine = true)
