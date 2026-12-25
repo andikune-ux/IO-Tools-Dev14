@@ -110,6 +110,7 @@ dependencies {
   implementation(libs.zxing.embedded)
   implementation(libs.pdfbox.android)
   implementation(libs.coil.compose)
+  implementation("com.caverock:androidsvg-aar:1.4")
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
