@@ -74,9 +74,23 @@ fun IconStudioScreen() {
     var tab by rememberSaveable { mutableStateOf("Semua") }
     val strokes = remember { mutableStateListOf<InkStroke>() }
     val redo = remember { mutableStateListOf<InkStroke>() }
-    val bag = remember { mutableStateListOf<IconResult>() }
     val prefs = remember { context.getSharedPreferences("icon_studio", Context.MODE_PRIVATE) }
+    fun decodeIds(key: String): List<IconResult> = (prefs.getStringSet(key, emptySet()) ?: emptySet()).mapNotNull { id ->
+        val parts = id.split(":", limit = 2)
+        if (parts.size == 2) IconResult(id, parts[0], parts[1]) else null
+    }
+    val bag = remember { mutableStateListOf<IconResult>().apply { addAll(decodeIds("bag_ids")) } }
     val favorites = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet()) } }
+    val recentIds = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("recent_ids", emptySet()) ?: emptySet()) } }
+    val bookmarkedCollections = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("bookmarked_collections", emptySet()) ?: emptySet()) } }
+    val selectedCategories = remember { mutableStateListOf<String>() }
+    val selectedVariants = remember { mutableStateListOf<String>() }
+    var offlineMode by rememberSaveable { mutableStateOf(prefs.getBoolean("offline_mode", false)) }
+    var similarResults by remember { mutableStateOf<List<IconResult>>(emptyList()) }
+    var codePreview by remember { mutableStateOf("") }
+    fun persistBag() = prefs.edit().putStringSet("bag_ids", bag.map { it.id }.toSet()).apply()
+    fun persistRecent() = prefs.edit().putStringSet("recent_ids", recentIds.toSet()).apply()
+    fun persistCollections() = prefs.edit().putStringSet("bookmarked_collections", bookmarkedCollections.toSet()).apply()
     var pendingExport by remember { mutableStateOf<PendingIconExport?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val pending = pendingExport
@@ -172,7 +186,8 @@ fun IconStudioScreen() {
             notice = "Mencari ikon…"
             val response = withContext(Dispatchers.IO) {
                 runCatching {
-                    val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=64"
+                    // Iconify melakukan pencarian global lintas koleksi; batas diperbesar agar hasil tidak terpotong terlalu cepat.
+                    val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=999"
                     iconClient.newCall(Request.Builder().url(url).header("User-Agent", "IO-Tools-IconStudio/1.0").build()).execute().use { r ->
                         if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
                         val root = JSONObject(r.body?.string().orEmpty())
@@ -195,20 +210,75 @@ fun IconStudioScreen() {
         val token = ++iconLoadToken
         selected = icon
         svg = ""
+        codePreview = ""
+        similarResults = emptyList()
+        recentIds.remove(icon.id)
+        recentIds.add(0, icon.id)
+        while (recentIds.size > 30) recentIds.removeAt(recentIds.lastIndex)
+        persistRecent()
         scope.launch {
+            val cached = prefs.getString("svg_cache_" + icon.id, null).orEmpty()
             val loadedSvg = withContext(Dispatchers.IO) {
-                runCatching {
+                if (offlineMode) cached else runCatching {
                     iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + icon.prefix + "/" + icon.name + ".svg").build()).execute().use {
                         if (!it.isSuccessful) throw IllegalStateException("HTTP " + it.code)
                         it.body?.string().orEmpty()
                     }
-                }.getOrDefault("")
+                }.getOrDefault(cached)
             }
-            if (token == iconLoadToken && selected?.id == icon.id) svg = loadedSvg
+            if (token == iconLoadToken && selected?.id == icon.id) {
+                svg = loadedSvg
+                if (loadedSvg.isNotBlank()) prefs.edit().putString("svg_cache_" + icon.id, loadedSvg).apply()
+                if (loadedSvg.isBlank()) notice = "Ikon belum tersimpan untuk mode offline. Hubungkan internet lalu buka ikon ini sekali."
+            }
+            // Cari ikon terkait secara global, bukan hanya di koleksi yang sama.
+            val related = withContext(Dispatchers.IO) {
+                runCatching {
+                    val term = icon.name.replace('-', ' ').split(' ').firstOrNull().orEmpty()
+                    if (term.isBlank()) emptyList() else {
+                        val url = "https://api.iconify.design/search?query=" + URLEncoder.encode(term, "UTF-8") + "&limit=18"
+                        iconClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                            if (!response.isSuccessful) emptyList() else {
+                                val root = JSONObject(response.body?.string().orEmpty())
+                                parseIcons(root.optJSONArray("icons"), root.optJSONObject("collections")).filter { it.id != icon.id }.take(8)
+                            }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
+            if (token == iconLoadToken && selected?.id == icon.id) similarResults = related
         }
     }
 
-    LaunchedEffect(Unit) { if (results.isEmpty()) loadCatalog() }
+    LaunchedEffect(Unit) {
+        // Pulihkan tautan Bag/sketsa yang dibuka melalui iottools://icon-studio.
+        prefs.getString("shared_bag", null)?.let { encoded ->
+            runCatching {
+                val raw = String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+                raw.split("|").filter { it.isNotBlank() }.forEach { id ->
+                    val parts = id.split(":", limit = 2)
+                    if (parts.size == 2 && bag.none { it.id == id }) bag.add(IconResult(id, parts[0], parts[1]))
+                }
+                persistBag()
+            }
+            prefs.edit().remove("shared_bag").apply()
+        }
+        prefs.getString("shared_draw", null)?.let { encoded ->
+            runCatching {
+                val raw = String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+                strokes.clear()
+                raw.split(";").filter { it.isNotBlank() }.forEach { stroke ->
+                    val points = stroke.split(",").mapNotNull { pair ->
+                        val xy = pair.split(":")
+                        if (xy.size != 2) null else runCatching { Offset(xy[0].toFloat(), xy[1].toFloat()) }.getOrNull()
+                    }
+                    if (points.isNotEmpty()) strokes.add(InkStroke(points))
+                }
+            }
+            prefs.edit().remove("shared_draw").apply()
+        }
+        if (results.isEmpty()) loadCatalog()
+    }
 
     fun matchSketch() {
         if (strokes.isEmpty()) { search(query); return }
@@ -339,13 +409,40 @@ fun IconStudioScreen() {
             Button(onClick = { if (strokes.isNotEmpty()) matchSketch() else search(query) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8FA9D9))) {
                 Icon(Icons.Default.Draw, null); Spacer(Modifier.width(5.dp)); Text("Cari ikon")
             }
-            OutlinedButton(onClick = { share("Sketsa Icon Studio: " + strokes.joinToString(";") { s -> s.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }) }) { Icon(Icons.Default.Share, "Bagikan sketsa") }
+            OutlinedButton(onClick = {
+                val payload = strokes.joinToString(";") { stroke -> stroke.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }
+                val encoded = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                share("Pulihkan sketsa Icon Studio: iottools://icon-studio?draw=" + encoded)
+            }) { Icon(Icons.Default.Share, "Bagikan sketsa") }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Semua", "Line", "Filled", "Duotone", "Color", "Favorit", "Bag").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it, fontSize = 10.sp) }) }
+            listOf("Semua", "Favorit", "Terbaru", "Koleksi", "Bag").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it, fontSize = 10.sp) }) }
+            FilterChip(selected = offlineMode, onClick = {
+                offlineMode = !offlineMode
+                prefs.edit().putBoolean("offline_mode", offlineMode).apply()
+                notice = if (offlineMode) "Mode offline aktif: ikon yang pernah dibuka dan data tersimpan dapat digunakan." else "Mode online aktif."
+            }, label = { Text(if (offlineMode) "Offline aktif" else "Offline", fontSize = 10.sp) })
+        }
+        Text("Kategori koleksi • pilih lebih dari satu", color = Color(0xFF9AA6B7), fontSize = 9.sp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            results.map { it.prefix }.distinct().sorted().take(24).forEach { prefix ->
+                FilterChip(selected = prefix in selectedCategories, onClick = {
+                    if (prefix in selectedCategories) selectedCategories.remove(prefix) else selectedCategories.add(prefix)
+                }, label = { Text(prefix, fontSize = 9.sp) })
+            }
+            if (selectedCategories.isNotEmpty()) TextButton(onClick = { selectedCategories.clear() }) { Text("Reset", fontSize = 9.sp) }
+        }
+        Text("Varian • multi-select", color = Color(0xFF9AA6B7), fontSize = 9.sp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("Line", "Filled", "Duotone", "Color").forEach { variant ->
+                FilterChip(selected = variant in selectedVariants, onClick = {
+                    if (variant in selectedVariants) selectedVariants.remove(variant) else selectedVariants.add(variant)
+                }, label = { Text(variant, fontSize = 9.sp) })
+            }
+            if (selectedVariants.isNotEmpty()) TextButton(onClick = { selectedVariants.clear() }) { Text("Reset", fontSize = 9.sp) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (tab == "Bag") "Bag ikon" else if (tab == "Favorit") "Favorit" else "Hasil pencarian", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(when (tab) { "Bag" -> "Bag ikon"; "Favorit" -> "Favorit"; "Terbaru" -> "Ikon terbaru"; "Koleksi" -> "Koleksi tersimpan"; else -> "Hasil pencarian lintas koleksi" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text((if (tab == "Bag") bag.size else if (tab == "Favorit") favorites.size else results.size).toString() + " ikon", color = Color(0xFF9AA6B7), fontSize = 10.sp)
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF9CB6E8))
@@ -353,17 +450,30 @@ fun IconStudioScreen() {
             Text(notice, color = if (results.isNotEmpty()) Color(0xFF9AA6B7) else Color(0xFFE6A5A5), fontSize = 10.sp)
             if (!loading && results.isEmpty()) TextButton(onClick = { loadCatalog() }) { Text("Coba lagi") }
         }
-        val shown = when (tab) {
+        val baseShown = when (tab) {
             "Bag" -> bag.toList()
             "Favorit" -> favorites.mapNotNull { id ->
                 val parts = id.split(":", limit = 2)
                 if (parts.size == 2) IconResult(id, parts[0], parts[1]) else null
             }
-            "Filled" -> results.filter { it.name.contains("filled", true) || it.name.contains("solid", true) }
-            "Duotone" -> results.filter { it.name.contains("duotone", true) || it.prefix.contains("duotone", true) }
-            "Color" -> results.filter { it.name.contains("color", true) || it.prefix.contains("color", true) }
-            "Line" -> results.filter { !it.name.contains("filled", true) && !it.name.contains("solid", true) && !it.name.contains("duotone", true) }
+            "Terbaru" -> recentIds.mapNotNull { id ->
+                val parts = id.split(":", limit = 2)
+                if (parts.size == 2) IconResult(id, parts[0], parts[1]) else null
+            }
+            "Koleksi" -> results.filter { it.prefix in bookmarkedCollections }
             else -> results
+        }
+        val shown = baseShown.filter { item ->
+            val categoryMatch = selectedCategories.isEmpty() || item.prefix in selectedCategories
+            val variantMatch = selectedVariants.isEmpty() || selectedVariants.any { variant ->
+                when (variant) {
+                    "Filled" -> item.name.contains("filled", true) || item.name.contains("solid", true)
+                    "Duotone" -> item.name.contains("duotone", true) || item.prefix.contains("duotone", true)
+                    "Color" -> item.name.contains("color", true) || item.prefix.contains("color", true) || item.name.contains("emoji", true)
+                    else -> !item.name.contains("filled", true) && !item.name.contains("solid", true) && !item.name.contains("duotone", true) && !item.name.contains("color", true)
+                }
+            }
+            categoryMatch && variantMatch
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
             items(shown, key = { it.id }) { item ->
@@ -373,36 +483,93 @@ fun IconStudioScreen() {
                         Text(item.name.replace('-', ' '), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(item.prefix, color = Color(0xFF9AA6B7), fontSize = 9.sp)
                     }
-                    IconButton(onClick = { if (bag.any { it.id == item.id }) bag.removeAll { it.id == item.id } else bag.add(item) }) { Icon(Icons.Default.AddShoppingCart, "Bag", tint = Color(0xFFE6C58C)) }
+                    IconButton(onClick = {
+                        if (bag.any { it.id == item.id }) bag.removeAll { it.id == item.id } else bag.add(item)
+                        persistBag()
+                    }) { Icon(Icons.Default.AddShoppingCart, "Bag", tint = Color(0xFFE6C58C)) }
                     IconButton(onClick = { if (favorites.contains(item.id)) favorites.remove(item.id) else favorites.add(item.id); prefs.edit().putStringSet("favorites", favorites.toSet()).apply() }) { Icon(Icons.Default.Favorite, "Favorit", tint = if (favorites.contains(item.id)) Color(0xFFE7A5B5) else Color(0xFF657184)) }
+                    IconButton(onClick = {
+                        if (item.prefix in bookmarkedCollections) bookmarkedCollections.remove(item.prefix) else bookmarkedCollections.add(item.prefix)
+                        persistCollections()
+                    }) { Icon(Icons.Default.Bookmark, "Bookmark koleksi", tint = if (item.prefix in bookmarkedCollections) Color(0xFF9CB6E8) else Color(0xFF657184)) }
                 }
             }
         }
-        if (tab == "Bag" && bag.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            OutlinedButton(onClick = { share(bag.joinToString("\n") { "https://api.iconify.design/" + it.prefix + "/" + it.name + ".svg" }) }, modifier = Modifier.weight(1f)) { Text("Bagikan Bag") }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val bytes = withContext(Dispatchers.IO) {
-                        ByteArrayOutputStream().use { buffer ->
-                            ZipOutputStream(buffer).use { zip ->
-                                bag.forEach { item ->
-                                    val raw = runCatching { iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.bytes() ?: byteArrayOf() } }.getOrDefault(byteArrayOf())
-                                    zip.putNextEntry(ZipEntry(item.id.replace(':', '-') + ".svg")); zip.write(raw); zip.closeEntry()
+        if (tab == "Bag" && bag.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    val payload = bag.joinToString("|") { it.id }
+                    val encoded = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                    share("Pulihkan Bag Icon Studio: iottools://icon-studio?bag=" + encoded)
+                }, modifier = Modifier.weight(1f)) { Text("Bagikan Bag") }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val bytes = withContext(Dispatchers.IO) {
+                            ByteArrayOutputStream().use { buffer ->
+                                ZipOutputStream(buffer).use { zip ->
+                                    bag.toList().forEach { item ->
+                                        val raw = runCatching { iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { response -> if (response.isSuccessful) response.body?.bytes() ?: byteArrayOf() else byteArrayOf() } }.getOrDefault(byteArrayOf())
+                                        if (raw.isNotEmpty()) {
+                                            zip.putNextEntry(ZipEntry(item.id.replace(':', '-') + ".svg")); zip.write(raw); zip.closeEntry()
+                                        }
+                                    }
                                 }
+                                buffer.toByteArray()
                             }
-                            buffer.toByteArray()
                         }
+                        export("icon-bag.zip", "application/zip", bytes = bytes)
                     }
-                    export("icon-bag.zip", "application/zip", bytes = bytes)
-                }
-            }, modifier = Modifier.weight(1f)) { Text("Ekspor ZIP SVG") }
+                }, modifier = Modifier.weight(1f)) { Text("ZIP SVG") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val sprite = withContext(Dispatchers.IO) {
+                            val symbols = bag.toList().mapNotNull { item ->
+                                runCatching {
+                                    val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.string().orEmpty() }
+                                    if (raw.isBlank()) null else "<symbol id=\"" + item.id.replace(':', '-') + "\" viewBox=\"" + Regex("viewBox=[\\\"']([^\\\"']+)").find(raw)?.groupValues?.get(1).orEmpty().ifBlank { "0 0 24 24" } + "\">" + raw.substringAfter('>').substringBeforeLast("</svg>") + "</symbol>"
+                                }.getOrNull()
+                            }
+                            "<svg xmlns=\"http://www.w3.org/2000/svg\">" + symbols.joinToString("") + "</svg>"
+                        }
+                        export("icon-bag-sprite.svg", "image/svg+xml", sprite)
+                    }
+                }, modifier = Modifier.weight(1f)) { Text("SVG Sprite") }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val fontSvg = withContext(Dispatchers.IO) {
+                            val glyphs = bag.toList().mapIndexedNotNull { index, item ->
+                                runCatching {
+                                    val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use { it.body?.string().orEmpty() }
+                                    val path = Regex("<path[^>]*d=[\\\"']([^\\\"']+)[\\\"'][^>]*/?>").find(raw)?.groupValues?.get(1) ?: return@runCatching null
+                                    "<glyph glyph-name=\"" + item.name + "\" unicode=\"" + (0xE000 + index).toChar() + "\" d=\"" + path.replace("&", "&amp;").replace("\"", "&quot;") + "\"/>"
+                                }.getOrNull()
+                            }
+                            "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><font id=\"IOIconFont\" horiz-adv-x=\"1000\"><font-face font-family=\"IOIconFont\" units-per-em=\"1000\" ascent=\"850\" descent=\"-150\"/>" + glyphs.joinToString("") + "</font></defs></svg>"
+                        }
+                        export("io-icon-font.svg", "image/svg+xml", fontSvg)
+                    }
+                }, modifier = Modifier.weight(1f)) { Text("Icon Font") }
+            }
         }
     }
 
     selected?.let { item ->
         AlertDialog(onDismissRequest = { selected = null; svg = "" }, title = { Text(item.id) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (svg.isBlank()) CircularProgressIndicator() else Text("SVG siap diekspor • " + svg.length + " karakter", fontSize = 10.sp)
+                if (svg.isBlank()) CircularProgressIndicator() else {
+                    Text("Pratinjau ikon • " + svg.length + " karakter SVG", fontSize = 10.sp)
+                    Text(svg.take(260), color = Color(0xFF9AA6B7), fontSize = 8.sp, maxLines = 4)
+                }
+                if (similarResults.isNotEmpty()) {
+                    Text("Ikon serupa dari berbagai koleksi", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        similarResults.forEach { related ->
+                            AssistChip(onClick = { openIcon(related) }, label = { Text(related.prefix + ":" + related.name, fontSize = 8.sp) })
+                        }
+                    }
+                }
                 Text("Lisensi: " + item.license + if (item.author.isBlank()) "" else " • " + item.author, fontSize = 10.sp)
                 var format by remember(item.id) { mutableStateOf("SVG") }
                 var color by remember(item.id) { mutableStateOf("#202632") }
@@ -442,11 +609,14 @@ fun IconStudioScreen() {
                                 "Astro" -> "---\\n---\\n" + colored
                                 else -> "import { SvgXml } from 'react-native-svg';\\nconst xml = " + quotedSvg + ";\\nexport default () => <SvgXml xml={xml} />;"
                             }
+                            codePreview = snippet
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(format, snippet))
                         }
                     }
-                    Toast.makeText(context, "Format diproses", Toast.LENGTH_SHORT).show()
+                    if (codePreview.isNotBlank()) Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(context, "Format diproses", Toast.LENGTH_SHORT).show()
                 }, enabled = svg.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Salin / Simpan") }
+                if (codePreview.isNotBlank()) Text(codePreview, color = Color(0xFF9AA6B7), fontSize = 8.sp, maxLines = 6)
                 OutlinedButton(onClick = { share("Ikon " + item.id + "\nhttps://api.iconify.design/" + item.prefix + "/" + item.name + ".svg") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(5.dp)); Text("Bagikan tautan ikon") }
             }
         }, confirmButton = { TextButton(onClick = { selected = null; svg = "" }) { Text("Tutup") } })
