@@ -122,6 +122,74 @@ fun IconStudioScreen() {
         }
     }
 
+    fun matchSketch() {
+        if (strokes.isEmpty()) { search(query); return }
+        if (results.isEmpty()) { notice = "Cari kata kunci terlebih dahulu untuk memuat kumpulan ikon kandidat."; return }
+        scope.launch {
+            loading = true
+            notice = "Mencocokkan sketsa dengan ikon yang sudah dimuat…"
+            val candidates = results.take(48)
+            val ranked = withContext(Dispatchers.IO) {
+                val drawing = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                val canvas = NativeCanvas(drawing)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.BLACK
+                    strokeWidth = 3.2f
+                    strokeCap = android.graphics.Paint.Cap.ROUND
+                    strokeJoin = android.graphics.Paint.Join.ROUND
+                    style = android.graphics.Paint.Style.STROKE
+                }
+                val all = strokes.flatMap { it.points }
+                if (all.isNotEmpty()) {
+                    val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
+                    val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
+                    val scale = 38f / maxOf(1f, maxOf(maxX - minX, maxY - minY))
+                    strokes.forEach { stroke ->
+                        if (stroke.points.size == 1) {
+                            val p = stroke.points.first()
+                            canvas.drawPoint(5f + (p.x - minX) * scale, 5f + (p.y - minY) * scale, paint)
+                        } else {
+                            val path = android.graphics.Path()
+                            stroke.points.forEachIndexed { index, p ->
+                                val x = 5f + (p.x - minX) * scale
+                                val y = 5f + (p.y - minY) * scale
+                                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            canvas.drawPath(path, paint)
+                        }
+                    }
+                }
+                fun mask(bitmap: Bitmap): BooleanArray = BooleanArray(48 * 48) { i ->
+                    val px = bitmap.getPixel(i % 48, i / 48)
+                    android.graphics.Color.alpha(px) > 20 &&
+                        (android.graphics.Color.red(px) + android.graphics.Color.green(px) + android.graphics.Color.blue(px)) < 735
+                }
+                val queryMask = mask(drawing)
+                candidates.mapNotNull { item ->
+                    runCatching {
+                        val raw = iconClient.newCall(Request.Builder().url("https://api.iconify.design/" + item.prefix + "/" + item.name + ".svg").build()).execute().use {
+                            if (!it.isSuccessful) return@runCatching null
+                            it.body?.string().orEmpty()
+                        }
+                        val iconBitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                        SVG.getFromString(raw).renderToCanvas(NativeCanvas(iconBitmap))
+                        val iconMask = mask(iconBitmap)
+                        var intersection = 0
+                        var union = 0
+                        for (i in queryMask.indices) {
+                            if (queryMask[i] || iconMask[i]) union++
+                            if (queryMask[i] && iconMask[i]) intersection++
+                        }
+                        item to if (union == 0) 0f else intersection.toFloat() / union
+                    }.getOrNull()
+                }.sortedByDescending { it.second }
+            }
+            results = ranked.map { it.first }
+            notice = "Hasil visual dibandingkan dari " + ranked.size + " ikon yang telah dimuat. Cari kata kunci lain untuk mengganti kumpulan kandidat."
+            loading = false
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Color(0xFF11151D)).padding(horizontal = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
@@ -163,7 +231,7 @@ fun IconStudioScreen() {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Button(onClick = { search(query.ifBlank { if (strokes.size > 1) "shape" else "line" }) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8FA9D9))) {
+            Button(onClick = { if (strokes.isNotEmpty()) matchSketch() else search(query) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8FA9D9))) {
                 Icon(Icons.Default.Draw, null); Spacer(Modifier.width(5.dp)); Text("Cari ikon")
             }
             OutlinedButton(onClick = { share("Sketsa Icon Studio: " + strokes.joinToString(";") { s -> s.points.joinToString(",") { it.x.toInt().toString() + ":" + it.y.toInt() } }) }) { Icon(Icons.Default.Share, "Bagikan sketsa") }
