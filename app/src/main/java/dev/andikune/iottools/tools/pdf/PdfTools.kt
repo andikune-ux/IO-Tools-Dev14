@@ -56,8 +56,8 @@ fun PdfTools(initialSubTool: Int = 5) {
     var compressProfile by remember { mutableIntStateOf(1) }
     var wordlistUri by remember { mutableStateOf<Uri?>(null) }
     var recoveryMode by remember { mutableIntStateOf(0) }
-    var numberStart by remember { mutableStateOf("0") }
-    var numberEnd by remember { mutableStateOf("9999") }
+    var numberStart by remember { mutableStateOf("000000") }
+    var numberEnd by remember { mutableStateOf("999999") }
     var recoveryProgress by remember { mutableStateOf("") }
     var recoveryDone by remember { mutableIntStateOf(0) }
     var recoveryTotal by remember { mutableIntStateOf(0) }
@@ -265,19 +265,19 @@ fun PdfTools(initialSubTool: Int = 5) {
                         Spacer(modifier = Modifier.height(8.dp))
                         CyberTextField(
                             value = numberStart,
-                            onValueChange = { numberStart = it.filter(Char::isDigit).take(9) },
+                            onValueChange = { numberStart = it.filter(Char::isDigit).take(6) },
                             label = "Angka awal",
                             placeholder = "0"
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         CyberTextField(
                             value = numberEnd,
-                            onValueChange = { numberEnd = it.filter(Char::isDigit).take(9) },
+                            onValueChange = { numberEnd = it.filter(Char::isDigit).take(6) },
                             label = "Angka akhir",
                             placeholder = "9999"
                         )
                         Text(
-                            "Mencoba angka berurutan dengan nol di depan sesuai panjang angka awal.",
+                            "Rentang 6 digit: 000000–999999. Nol di depan dipertahankan.",
                             color = TextSecondary,
                             fontSize = 10.sp
                         )
@@ -371,12 +371,12 @@ fun PdfTools(initialSubTool: Int = 5) {
                             recoveryElapsedMs = 0L
                             runOperation {
                                 val candidates = when (recoveryMode) {
-                                    0 -> withContext(Dispatchers.Default) { buildBirthdayCandidates() }
+                                    0 -> withContext(Dispatchers.Default) { buildBirthdayCandidates().asSequence() }
                                     1 -> {
                                         val listUri = wordlistUri ?: throw IllegalArgumentException("Pilih file wordlist terlebih dahulu.")
                                         withContext(Dispatchers.IO) {
                                             context.contentResolver.openInputStream(listUri)?.bufferedReader()?.useLines { lines ->
-                                                lines.map { it.trimEnd('\r') }.take(99_999).toList()
+                                                lines.map { it.trimEnd('\r') }.filter { it.isNotEmpty() }.distinct().take(99_999).toList().asSequence()
                                             } ?: throw IllegalStateException("Wordlist tidak dapat dibaca.")
                                         }
                                     }
@@ -385,18 +385,19 @@ fun PdfTools(initialSubTool: Int = 5) {
                                             ?: throw IllegalArgumentException("Angka awal tidak valid.")
                                         val end = numberEnd.toLongOrNull()
                                             ?: throw IllegalArgumentException("Angka akhir tidak valid.")
-                                        if (start < 0 || end < start || end - start >= 99_999) {
-                                            throw IllegalArgumentException("Rentang harus berurutan dan maksimal 100.000 kandidat.")
+                                        if (start < 0 || end > 999_999 || end < start || end - start >= 1_000_000) {
+                                            throw IllegalArgumentException("Rentang harus berada di antara 000000–999999 dan maksimal 1.000.000 kandidat.")
                                         }
-                                        val width = numberStart.length
-                                        (start..end).map { it.toString().padStart(width, '0') }
+                                        (start..end).asSequence().map { it.toString().padStart(6, '0') }
                                     }
                                 }
-                                recoveryTotal = candidates.size
+                                val candidateCount = candidates.count()
+                                recoveryTotal = candidateCount + 1
                                 val result = PdfEngine.recoverPassword(
                                     context,
                                     uri,
                                     candidates,
+                                    candidateCount,
                                     "${outputBase(uri)}_unlocked.pdf"
                                 ) { done, total ->
                                     recoveryDone = done
