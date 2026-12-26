@@ -266,12 +266,13 @@ object PdfEngine {
     suspend fun recoverPassword(
         context: Context,
         uri: Uri,
-        candidates: List<String>,
+        candidates: Sequence<String>,
+        candidateCount: Int,
         outputName: String,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): Triple<Uri, String, Int> = withContext(Dispatchers.IO) {
-        if (candidates.size > 99_999) {
-            throw IllegalArgumentException("Maksimal 100.000 kandidat password per proses.")
+        if (candidateCount < 0 || candidateCount > 1_000_000) {
+            throw IllegalArgumentException("Maksimal 1.000.000 kandidat password per proses.")
         }
         ensureInit(context)
         val pdfBytes = context.contentResolver.openInputStream(uri)?.use { input ->
@@ -291,34 +292,33 @@ object PdfEngine {
         } ?: throw IllegalStateException("PDF tidak dapat dibaca.")
 
         // Empty password is checked first because some PDFs only restrict permissions.
-        val attempts = LinkedHashSet<String>().apply {
-            add("")
-            candidates.forEach { candidate -> if (candidate.isNotEmpty()) add(candidate) }
-        }.toList()
-        if (attempts.size > 100_000) {
-            throw IllegalArgumentException("Daftar kandidat melebihi batas 100.000 password.")
-        }
-        if (attempts.isEmpty()) throw IllegalArgumentException("Daftar kandidat password kosong.")
+        val totalAttempts = candidateCount + 1 // Empty password is checked first.
+        if (totalAttempts <= 0) throw IllegalArgumentException("Daftar kandidat password kosong.")
 
-        attempts.forEachIndexed { index, candidate ->
+        var attemptsDone = 0
+        sequence {
+            yield("")
+            yieldAll(candidates.filter { it.isNotEmpty() })
+        }.forEach { candidate ->
             currentCoroutineContext().ensureActive()
+            attemptsDone++
             try {
                 ByteArrayInputStream(pdfBytes).use { input ->
                     PDDocument.load(input, candidate, memoryUsage(context)).use { document ->
                         document.setAllSecurityToBeRemoved(true)
                         val output = savePdf(context, outputName) { document.save(it) }
-                        onProgress(index + 1, attempts.size)
-                        return@withContext Triple(output, candidate, index + 1)
+                        onProgress(attemptsDone, totalAttempts)
+                        return@withContext Triple(output, candidate, attemptsDone)
                     }
                 }
             } catch (_: InvalidPasswordException) {
                 // Incorrect candidate: continue to the next candidate.
             }
-            if ((index + 1) % 25 == 0 || index == attempts.lastIndex) {
-                onProgress(index + 1, attempts.size)
+            if (attemptsDone % 25 == 0 || attemptsDone == totalAttempts) {
+                onProgress(attemptsDone, totalAttempts)
             }
         }
-        throw IllegalStateException("Password tidak ditemukan setelah ${attempts.size} percobaan. Coba wordlist atau pola kandidat lain.")
+        throw IllegalStateException("Password tidak ditemukan setelah $attemptsDone percobaan. Coba wordlist atau pola kandidat lain.")
     }
 
     fun parseRanges(text: String, totalPages: Int): List<IntRange> {
