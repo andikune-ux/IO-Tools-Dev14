@@ -305,6 +305,7 @@ object PdfEngine {
             try {
                 ByteArrayInputStream(pdfBytes).use { input ->
                     PDDocument.load(input, candidate, memoryUsage(context)).use { document ->
+                        document.setAllSecurityToBeRemoved(true)
                         val output = savePdf(context, outputName) { document.save(it) }
                         onProgress(index + 1, attempts.size)
                         return@withContext Triple(output, candidate, index + 1)
