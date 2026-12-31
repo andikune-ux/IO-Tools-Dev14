@@ -34,6 +34,12 @@ object InstagramDownloaderService {
         OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS).build()
     }
+    // Follow redirects manually and only while the destination remains on trusted Instagram hosts.
+    private val redirectClient by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+    private val instagramHosts = setOf(
+        "instagram.com", "www.instagram.com", "m.instagram.com",
+        "instagr.am", "www.instagr.am", "vm.instagram.com"
+    )
 
     fun extractShortcode(rawUrl: String): String? {
         val normalized = normalizeInstagramUrl(rawUrl) ?: return null
@@ -42,22 +48,89 @@ object InstagramDownloaderService {
         return parts.getOrNull(i + 1)?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]+$")) }
     }
 
-    fun normalizeInstagramUrl(rawUrl: String): String? {
+    private fun parseInstagramUri(rawUrl: String): URI? {
         val clean = rawUrl.trim()
         if (clean.isBlank() || clean.length > 2048 || clean.any { it.isISOControl() }) return null
         val uri = runCatching { URI(if ("://" in clean) clean else "https://$clean") }.getOrNull() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.userInfo != null ||
-            (uri.port != -1 && uri.port !in setOf(80, 443)) ||
-            host !in setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am")) return null
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return null
+        if (uri.scheme?.lowercase() != "https" || uri.userInfo != null ||
+            (uri.port != -1 && uri.port != 443) || host !in instagramHosts) return null
+        return uri
+    }
+
+    /** Accept direct post links and Instagram share/short links that require redirect resolution. */
+    fun isSupportedInstagramInputUrl(rawUrl: String): Boolean {
+        val uri = parseInstagramUri(rawUrl) ?: return false
+        val parts = uri.path.orEmpty().split('/').filter(String::isNotBlank)
+        val directIndex = parts.indexOfFirst { it in setOf("p", "reel", "reels", "tv") }
+        if (directIndex >= 0) {
+            return uri.host != "vm.instagram.com" &&
+                parts.getOrNull(directIndex + 1)?.matches(Regex("^[A-Za-z0-9_-]+$")) == true
+        }
+        if (parts.size >= 2 && parts[0] == "share") {
+            return uri.host in setOf("instagram.com", "www.instagram.com", "m.instagram.com") &&
+                parts[1].matches(Regex("^[A-Za-z0-9_-]+$"))
+        }
+        return uri.host == "vm.instagram.com" && parts.isNotEmpty() &&
+            parts.first().matches(Regex("^[A-Za-z0-9_-]+$"))
+    }
+
+    fun normalizeInstagramUrl(rawUrl: String): String? {
+        val uri = parseInstagramUri(rawUrl) ?: return null
         val parts = uri.path.orEmpty().split('/').filter(String::isNotBlank)
         val i = parts.indexOfFirst { it in setOf("p", "reel", "reels", "tv") }
-        if (i < 0) return null
+        if (i < 0 || uri.host == "vm.instagram.com") return null
         val code = parts.getOrNull(i + 1)?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]+$")) } ?: return null
         val type = if (parts[i] == "reels") "reel" else parts[i]
         return "https://www.instagram.com/$type/$code/"
     }
 
+    private fun resolveInitialInstagramUrl(rawUrl: String): String {
+        if (!isSupportedInstagramInputUrl(rawUrl)) {
+            throw IllegalArgumentException("Masukkan URL Instagram Post, Reel, IGTV, Share, atau tautan pendek publik yang valid.")
+        }
+        return parseInstagramUri(rawUrl)!!.toString()
+    }
+
+    /** Resolve at most five redirects and reject every destination outside the trusted Instagram host allowlist. */
+    private fun fetchResolvedPublicPage(rawUrl: String): Pair<String, String> {
+        var currentUrl = resolveInitialInstagramUrl(rawUrl)
+        repeat(6) { redirectCount ->
+            val request = Request.Builder().url(currentUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", "https://www.instagram.com/").get().build()
+            redirectClient.newCall(request).execute().use { response ->
+                if (response.code in setOf(301, 302, 303, 307, 308)) {
+                    if (redirectCount == 5) throw IllegalStateException("Tautan Instagram terlalu banyak melakukan pengalihan.")
+                    val location = response.header("Location")
+                        ?: throw IllegalStateException("Instagram mengirim pengalihan tanpa alamat tujuan.")
+                    val next = runCatching { URI(currentUrl).resolve(location) }.getOrNull()
+                        ?: throw IllegalStateException("Alamat pengalihan Instagram tidak valid.")
+                    val nextUrl = next.toString()
+                    if (parseInstagramUri(nextUrl) == null) {
+                        throw IllegalStateException("Pengalihan dihentikan karena tujuan bukan domain Instagram yang tepercaya.")
+                    }
+                    currentUrl = nextUrl
+                } else {
+                    if (!response.isSuccessful) throw IllegalStateException(
+                        when (response.code) {
+                            401, 403 -> "Instagram menolak akses ke konten ini. Konten mungkin privat atau memerlukan sesi login."
+                            429 -> "Instagram membatasi permintaan sementara. Tunggu beberapa saat lalu coba lagi."
+                            else -> "Instagram mengembalikan HTTP ${response.code}."
+                        }
+                    )
+                    val finalUrl = normalizeInstagramUrl(response.request.url.toString())
+                        ?: throw IllegalStateException("Tautan tidak mengarah ke Post, Reel, atau IGTV publik.")
+                    val html = response.body?.string()?.takeIf(String::isNotBlank)
+                        ?: throw IllegalStateException("Instagram tidak mengirim halaman konten.")
+                    return finalUrl to html
+                }
+            }
+        }
+        throw IllegalStateException("Tautan Instagram tidak dapat diselesaikan.")
+    }
     fun isVideoMediaFormat(format: String?, extension: String): Boolean {
         val codec = format?.trim()?.lowercase().orEmpty()
         if (codec.isNotEmpty()) return codec !in setOf("none", "unknown", "image")
@@ -80,25 +153,8 @@ object InstagramDownloaderService {
 
     suspend fun fetchPostDetails(rawUrl: String): Result<InstagramPostData> = withContext(Dispatchers.IO) {
         runCatching {
-            val pageUrl = normalizeInstagramUrl(rawUrl)
-                ?: throw IllegalArgumentException("Masukkan URL Instagram Post, Reel, atau IGTV publik yang valid.")
+            val (pageUrl, html) = fetchResolvedPublicPage(rawUrl)
             val shortcode = extractShortcode(pageUrl) ?: throw IllegalArgumentException("Kode Post Instagram tidak ditemukan.")
-            val request = Request.Builder().url(pageUrl)
-                .header("User-Agent", "Googlebot/2.1 (+http://www.google.com/bot.html)")
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Referer", "https://www.instagram.com/").get().build()
-            val html = client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException(
-                    when (response.code) {
-                        401, 403 -> "Instagram menolak akses ke konten ini. Konten mungkin privat atau memerlukan sesi login."
-                        429 -> "Instagram membatasi permintaan sementara. Tunggu beberapa saat lalu coba lagi."
-                        else -> "Instagram mengembalikan HTTP \${response.code}."
-                    }
-                )
-                response.body?.string()?.takeIf(String::isNotBlank)
-                    ?: throw IllegalStateException("Instagram tidak mengirim halaman konten.")
-            }
             val expectedMediaId = shortcodeToMediaId(shortcode)
             val product = extractPublicMediaObject(html, expectedMediaId)
                 ?: throw IllegalStateException("Data media Reel tidak ditemukan pada respons publik Instagram. Konten mungkin privat, dibatasi usia, atau Instagram sedang mengubah respons.")
