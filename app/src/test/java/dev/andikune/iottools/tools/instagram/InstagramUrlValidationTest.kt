@@ -15,6 +15,18 @@ class InstagramUrlValidationTest {
     }
 
     @Test
+    fun acceptsInstagramShareAndShortLinkInputsForSafeResolution() {
+        assertTrue(InstagramDownloaderService.isSupportedInstagramInputUrl("https://www.instagram.com/share/H-fKq9_tG"))
+        assertTrue(InstagramDownloaderService.isSupportedInstagramInputUrl("https://instagram.com/share/AbC_123/"))
+        assertTrue(InstagramDownloaderService.isSupportedInstagramInputUrl("https://vm.instagram.com/AbC123/"))
+        assertTrue(InstagramDownloaderService.isSupportedInstagramInputUrl("https://www.instagr.am/p/ABC123/"))
+        assertFalse(InstagramDownloaderService.isSupportedInstagramInputUrl("https://www.instagram.com/share/"))
+        assertFalse(InstagramDownloaderService.isSupportedInstagramInputUrl("https://vm.instagram.com/"))
+        assertFalse(InstagramDownloaderService.isSupportedInstagramInputUrl("https://instagram.com/share/abc/../../accounts/login/"))
+        assertFalse(InstagramDownloaderService.isSupportedInstagramInputUrl("https://instagram.com.evil.example/share/ABC123"))
+    }
+
+    @Test
     fun rejectsUntrustedInstagramHostsAndMalformedUrls() {
         assertNull(InstagramDownloaderService.extractShortcode("https://instagram.com.evil.example/p/ABC123/"))
         assertNull(InstagramDownloaderService.extractShortcode("https://evil.example/p/ABC123/"))
