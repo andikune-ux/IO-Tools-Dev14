@@ -67,7 +67,7 @@ object InstagramDownloaderService {
             return uri.host != "vm.instagram.com" &&
                 parts.getOrNull(directIndex + 1)?.matches(Regex("^[A-Za-z0-9_-]+$")) == true
         }
-        if (parts.size >= 2 && parts[0] == "share") {
+        if (parts.size == 2 && parts[0] == "share") {
             return uri.host in setOf("instagram.com", "www.instagram.com", "m.instagram.com") &&
                 parts[1].matches(Regex("^[A-Za-z0-9_-]+$"))
         }
