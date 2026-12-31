@@ -139,18 +139,18 @@ object InstagramDownloaderService {
      */
     internal fun extractResolvedContentUrl(html: String, pageUrl: String): String? {
         val decoded = html
-            .replace("\\\\/", "/")
+            .replace("\\/", "/")
             .replace("\\u0026", "&")
             .replace("&amp;", "&")
         val candidates = linkedSetOf<String>()
         val patterns = listOf(
-            Regex("""<link\\b(?=[^>]*\\brel=[\"']canonical[\"'])[^>]*\\bhref=[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""<link\\b(?=[^>]*\\bhref=[\"']([^\"']+)[\"'])[^>]*\\brel=[\"']canonical[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\\b(?=[^>]*\\bproperty=[\"']og:url[\"'])[^>]*\\bcontent=[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\\b(?=[^>]*\\bcontent=[\"']([^\"']+)[\"'])[^>]*\\bproperty=[\"']og:url[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""(?:window\\.)?location(?:\\.href)?\\s*=\\s*[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\\b[^>]*http-equiv=[\"']refresh[\"'][^>]*content=[\"'][^;]+;\\s*url=([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
-            Regex("""https?:\\?/\\?/www\\.instagram\\.com\\?/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s\"'<>]*)?""", RegexOption.IGNORE_CASE)
+            Regex("""<link\b(?=[^>]*\brel=["']canonical["'])[^>]*\bhref=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<link\b(?=[^>]*\bhref=["']([^"']+)["'])[^>]*\brel=["']canonical["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\b(?=[^>]*\bproperty=["']og:url["'])[^>]*\bcontent=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\b(?=[^>]*\bcontent=["']([^"']+)["'])[^>]*\bproperty=["']og:url["']""", RegexOption.IGNORE_CASE),
+            Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\b[^>]*http-equiv=["']refresh["'][^>]*content=["'][^;]+;\s*url=([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""https?://www\.instagram\.com/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE)
         )
         for (pattern in patterns) {
             for (match in pattern.findAll(decoded)) {
