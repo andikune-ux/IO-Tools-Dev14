@@ -157,7 +157,7 @@ fun InstagramDownloaderScreen() {
                             color = TextPrimary
                         )
                         Text(
-                            text = "Tempel link Reel, Post Foto, atau Video IGTV",
+                            text = "Tempel link Reel, Post Foto, IGTV, atau tautan Share Instagram",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -169,7 +169,7 @@ fun InstagramDownloaderScreen() {
                 CyberTextField(
                     value = inputUrl,
                     onValueChange = { inputUrl = it },
-                    label = "https://www.instagram.com/reel/... atau /p/...",
+                    label = "URL Reel, Post, IGTV, /share/, atau vm.instagram.com",
                     modifier = Modifier.fillMaxWidth(),
                     historyScope = "instagram",
                     historyTitle = "Instagram"
