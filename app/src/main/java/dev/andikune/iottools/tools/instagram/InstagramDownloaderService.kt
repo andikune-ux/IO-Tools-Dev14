@@ -121,16 +121,50 @@ object InstagramDownloaderService {
                             else -> "Instagram mengembalikan HTTP ${response.code}."
                         }
                     )
-                    val finalUrl = normalizeInstagramUrl(response.request.url.toString())
-                        ?: throw IllegalStateException("Tautan tidak mengarah ke Post, Reel, atau IGTV publik.")
                     val html = response.body?.string()?.takeIf(String::isNotBlank)
                         ?: throw IllegalStateException("Instagram tidak mengirim halaman konten.")
+                    val finalUrl = normalizeInstagramUrl(response.request.url.toString())
+                        ?: extractResolvedContentUrl(html, response.request.url.toString())
+                        ?: throw IllegalStateException("Instagram membuka halaman Share, tetapi alamat Post/Reel/IGTV tujuan tidak ditemukan. Pastikan konten dapat diakses publik.")
                     return finalUrl to html
                 }
             }
         }
         throw IllegalStateException("Tautan Instagram tidak dapat diselesaikan.")
     }
+    /**
+     * Instagram sometimes serves /share/... as HTTP 200 and puts the actual media
+     * permalink in canonical/OpenGraph metadata or a client-side redirect instead
+     * of returning an HTTP Location header.
+     */
+    internal fun extractResolvedContentUrl(html: String, pageUrl: String): String? {
+        val decoded = html
+            .replace("\\\\/", "/")
+            .replace("\\u0026", "&")
+            .replace("&amp;", "&")
+        val candidates = linkedSetOf<String>()
+        val patterns = listOf(
+            Regex("""<link\\b(?=[^>]*\\brel=[\"']canonical[\"'])[^>]*\\bhref=[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""<link\\b(?=[^>]*\\bhref=[\"']([^\"']+)[\"'])[^>]*\\brel=[\"']canonical[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\\b(?=[^>]*\\bproperty=[\"']og:url[\"'])[^>]*\\bcontent=[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\\b(?=[^>]*\\bcontent=[\"']([^\"']+)[\"'])[^>]*\\bproperty=[\"']og:url[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""(?:window\\.)?location(?:\\.href)?\\s*=\\s*[\"']([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta\\b[^>]*http-equiv=[\"']refresh[\"'][^>]*content=[\"'][^;]+;\\s*url=([^\"']+)[\"']""", RegexOption.IGNORE_CASE),
+            Regex("""https?:\\?/\\?/www\\.instagram\\.com\\?/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s\"'<>]*)?""", RegexOption.IGNORE_CASE)
+        )
+        for (pattern in patterns) {
+            for (match in pattern.findAll(decoded)) {
+                val candidate = if (match.groupValues.size > 1 && match.groupValues[1].isNotBlank()) {
+                    match.groupValues[1]
+                } else match.value
+                val resolved = runCatching { URI(pageUrl).resolve(candidate.trim()).toString() }.getOrNull()
+                    ?: continue
+                normalizeInstagramUrl(resolved)?.let(candidates::add)
+            }
+        }
+        return candidates.firstOrNull()
+    }
+
     fun isVideoMediaFormat(format: String?, extension: String): Boolean {
         val codec = format?.trim()?.lowercase().orEmpty()
         if (codec.isNotEmpty()) return codec !in setOf("none", "unknown", "image")
