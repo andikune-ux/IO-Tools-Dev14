@@ -27,6 +27,37 @@ class InstagramUrlValidationTest {
     }
 
     @Test
+    fun resolvesSharePagePermalinkFromCanonicalOpenGraphAndClientRedirectMetadata() {
+        assertEquals(
+            "https://www.instagram.com/reel/AbC_123/",
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<html><head><link rel="canonical" href="https://www.instagram.com/reel/AbC_123/?igsh=xyz"></head></html>""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+        assertEquals(
+            "https://www.instagram.com/p/XYZ789/",
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<meta property="og:url" content="https://www.instagram.com/p/XYZ789/">""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+        assertEquals(
+            "https://www.instagram.com/tv/TV123/",
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<script>window.location.href = "https://www.instagram.com/tv/TV123/";</script>""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+        assertNull(
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<link rel="canonical" href="https://evil.example/p/ABC123/">""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+    }
+
+    @Test
     fun rejectsUntrustedInstagramHostsAndMalformedUrls() {
         assertNull(InstagramDownloaderService.extractShortcode("https://instagram.com.evil.example/p/ABC123/"))
         assertNull(InstagramDownloaderService.extractShortcode("https://evil.example/p/ABC123/"))
