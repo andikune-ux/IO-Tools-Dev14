@@ -292,7 +292,10 @@ object InstagramDownloaderService {
                     .ifBlank { value.optString("id") }
                 val id = rawId.substringBefore('_')
                 val hasMedia = value.has("video_versions") ||
-                    value.has("carousel_media") || value.has("image_versions2") || value.has("video_url") || value.has("display_url") || value.has("edge_sidecar_to_children") || (value.optBoolean("is_video", false) && value.has("thumbnail_src"))
+                    value.has("carousel_media") || value.has("image_versions2") ||
+                    value.has("video_url") || value.has("display_url") ||
+                    value.has("edge_sidecar_to_children") ||
+                    (value.optBoolean("is_video", false) && value.has("thumbnail_src"))
                 if (hasMedia && (shortcode == expectedShortcode || id == expectedId)) return value
 
                 val keys = value.keys()
@@ -332,8 +335,8 @@ object InstagramDownloaderService {
             val imageUrl = bestMediaUrl(images) ?: graphQlImageUrl
             val videoUrl = legacyVideoUrl ?: graphQlVideoUrl
             val isVideo = videoUrl != null
-            val mediaUrl = if (isVideo) videoUrl else imageUrl ?: videoUrl
-                ?: return@mapIndexedNotNull null
+            val mediaUrl = if (isVideo) videoUrl ?: return@mapIndexedNotNull null
+                else imageUrl ?: videoUrl ?: return@mapIndexedNotNull null
             val preview = imageUrl ?: mediaUrl.takeUnless { isVideo }
             InstagramMediaItem(mediaUrl, isVideo, preview, index, items.size > 1)
         }
