@@ -190,7 +190,7 @@ object InstagramDownloaderService {
             val (pageUrl, html) = fetchResolvedPublicPage(rawUrl)
             val shortcode = extractShortcode(pageUrl) ?: throw IllegalArgumentException("Kode Post Instagram tidak ditemukan.")
             val expectedMediaId = shortcodeToMediaId(shortcode)
-            val product = extractPublicMediaObject(html, expectedMediaId)
+            val product = extractPublicMediaObject(html, expectedMediaId, shortcode)
                 ?: throw IllegalStateException("Data media Reel tidak ditemukan pada respons publik Instagram. Konten mungkin privat, dibatasi usia, atau Instagram sedang mengubah respons.")
             val media = extractMediaItems(product)
             if (media.isEmpty()) throw IllegalStateException("Data ditemukan, tetapi URL foto/video tidak tersedia untuk diunduh.")
@@ -250,34 +250,59 @@ object InstagramDownloaderService {
         return value.toString()
     }
 
-    private fun extractPublicMediaObject(html: String, expectedId: String): JSONObject? {
+    /**
+     * Read public JSON payloads from Instagram's page. Instagram changes the
+     * script wrapper frequently, so do not depend on data-sjs being present.
+     * This only parses data delivered in the public page response; it does not
+     * attempt login, cookie injection, or access to private media.
+     */
+    private fun extractPublicMediaObject(html: String, expectedId: String, expectedShortcode: String): JSONObject? {
         val scriptPattern = Regex(
-            """<script\b(?=[^>]*\bdata-sjs\b)[^>]*>(.*?)</script>""",
+            """<script\\b[^>]*>(.*?)</script\\s*>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         for (match in scriptPattern.findAll(html)) {
-            val root = runCatching { JSONObject(match.groupValues[1].trim()) }.getOrNull() ?: continue
-            findMediaObject(root, expectedId)?.let { return it }
+            val body = match.groupValues[1].trim()
+            if (body.isBlank()) continue
+            val candidates = sequence {
+                runCatching { JSONObject(body) }.getOrNull()?.let { yield(it) }
+                runCatching { JSONArray(body) }.getOrNull()?.let { yield(it) }
+                // Some public pages wrap JSON in an assignment such as
+                // window.__data = {...}; extract only the outer JSON object.
+                val first = body.indexOf('{')
+                val last = body.lastIndexOf('}')
+                if (first >= 0 && last > first) {
+                    runCatching { JSONObject(body.substring(first, last + 1)) }
+                        .getOrNull()?.let { yield(it) }
+                }
+            }
+            for (root in candidates) {
+                findMediaObject(root, expectedId, expectedShortcode)?.let { return it }
+            }
         }
         return null
     }
 
-    private fun findMediaObject(value: Any?, expectedId: String): JSONObject? {
+    private fun findMediaObject(value: Any?, expectedId: String, expectedShortcode: String): JSONObject? {
         when (value) {
             is JSONObject -> {
-                val gated = value.optJSONObject("if_not_gated_logged_out")
-                if (gated != null) findMediaObject(gated, expectedId)?.let { return it }
-                val id = value.optString("pk").ifBlank { value.optString("id") }.substringBefore('_')
-                if (id == expectedId && (value.has("video_versions") ||
-                        value.has("carousel_media") || value.has("image_versions2"))) return value
+                val shortcode = value.optString("code")
+                    .ifBlank { value.optString("shortcode") }
+                val rawId = value.optString("pk")
+                    .ifBlank { value.optString("id") }
+                val id = rawId.substringBefore('_')
+                val hasMedia = value.has("video_versions") ||
+                    value.has("carousel_media") || value.has("image_versions2")
+                if (hasMedia && (shortcode == expectedShortcode || id == expectedId)) return value
+
                 val keys = value.keys()
                 while (keys.hasNext()) {
-                    findMediaObject(value.opt(keys.next()), expectedId)?.let { return it }
+                    findMediaObject(value.opt(keys.next()), expectedId, expectedShortcode)?.let { return it }
                 }
             }
             is JSONArray -> {
                 for (i in 0 until value.length()) {
-                    findMediaObject(value.opt(i), expectedId)?.let { return it }
+                    findMediaObject(value.opt(i), expectedId, expectedShortcode)?.let { return it }
                 }
             }
         }
