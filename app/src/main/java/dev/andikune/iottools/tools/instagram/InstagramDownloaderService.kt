@@ -150,7 +150,7 @@ object InstagramDownloaderService {
             Regex("""<meta\b(?=[^>]*\bcontent=["']([^"']+)["'])[^>]*\bproperty=["']og:url["']""", RegexOption.IGNORE_CASE),
             Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
             Regex("""<meta\b[^>]*http-equiv=["']refresh["'][^>]*content=["'][^;]+;\s*url=([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""(?:https?://(?:www\\.)?(?:instagram\\.com|instagr\\.am))?/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s<>]*)?""", RegexOption.IGNORE_CASE)
+            Regex("""(?:https?://(?:www\.)?(?:instagram\.com|instagr\.am))?/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\?[^\s<>]*)?""", RegexOption.IGNORE_CASE)
         )
         for (pattern in patterns) {
             for (match in pattern.findAll(decoded)) {
