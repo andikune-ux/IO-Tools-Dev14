@@ -256,9 +256,9 @@ object InstagramDownloaderService {
      * This only parses data delivered in the public page response; it does not
      * attempt login, cookie injection, or access to private media.
      */
-    private fun extractPublicMediaObject(html: String, expectedId: String, expectedShortcode: String): JSONObject? {
+    internal fun extractPublicMediaObject(html: String, expectedId: String, expectedShortcode: String): JSONObject? {
         val scriptPattern = Regex(
-            """<script\\b[^>]*>(.*?)</script\\s*>""",
+            """<script\b[^>]*>(.*?)</script\s*>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         for (match in scriptPattern.findAll(html)) {
