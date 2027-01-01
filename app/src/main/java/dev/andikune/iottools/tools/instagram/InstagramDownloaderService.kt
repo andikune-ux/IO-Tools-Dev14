@@ -322,8 +322,9 @@ object InstagramDownloaderService {
                 val hasMedia = value.has("video_versions") ||
                     value.has("carousel_media") || value.has("image_versions2") ||
                     value.has("video_url") || value.has("display_url") ||
-                    value.has("edge_sidecar_to_children") ||
-                    (value.optBoolean("is_video", false) && value.has("thumbnail_src"))
+                    value.has("edge_sidecar_to_children") || value.has("video_resources") ||
+                    (value.optBoolean("is_video", false) &&
+                        (value.has("thumbnail_src") || value.has("thumbnail_url") || value.has("video_url")))
                 if (hasMedia && (shortcode == expectedShortcode || id == expectedId)) return value
 
                 val keys = value.keys()
@@ -356,10 +357,12 @@ object InstagramDownloaderService {
         return items.mapIndexedNotNull { index, item ->
             val images = item.optJSONObject("image_versions2")?.optJSONArray("candidates")
             val videos = item.optJSONArray("video_versions")
-            val legacyVideoUrl = bestMediaUrl(videos)
+            val resources = item.optJSONArray("video_resources")
+            val legacyVideoUrl = bestMediaUrl(videos) ?: bestMediaUrl(resources)
             val graphQlVideoUrl = item.optString("video_url").takeIf(::isAllowedMediaUrl)
             val graphQlImageUrl = item.optString("display_url").takeIf(::isAllowedMediaUrl)
                 ?: item.optString("thumbnail_src").takeIf(::isAllowedMediaUrl)
+                ?: item.optString("thumbnail_url").takeIf(::isAllowedMediaUrl)
             val imageUrl = bestMediaUrl(images) ?: graphQlImageUrl
             val videoUrl = legacyVideoUrl ?: graphQlVideoUrl
             val isVideo = videoUrl != null
@@ -374,7 +377,7 @@ object InstagramDownloaderService {
         if (array == null) return null
         val candidates = (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.let { item ->
-                val url = item.optString("url").takeIf(::isAllowedMediaUrl)
+                val url = (item.optString("url").ifBlank { item.optString("src") }).takeIf(::isAllowedMediaUrl)
                 url?.let { it to item.optInt("width", 0) }
             }
         }
