@@ -138,28 +138,57 @@ object InstagramDownloaderService {
      * of returning an HTTP Location header.
      */
     internal fun extractResolvedContentUrl(html: String, pageUrl: String): String? {
+        // Share pages frequently vary attribute order and expose the target permalink
+        // inside escaped JSON, redirect metadata, or a client-side payload.
         val decoded = html
             .replace("\\/", "/")
+            .replace("\\u002F", "/")
+            .replace("\\u002f", "/")
+            .replace("\\u003A", ":")
+            .replace("\\u003a", ":")
             .replace("\\u0026", "&")
             .replace("&amp;", "&")
+            .replace("&#x2F;", "/")
+            .replace("&#47;", "/")
         val candidates = linkedSetOf<String>()
+
+        fun addCandidate(raw: String?) {
+            val value = raw?.trim()?.trim('"', '\'', ' ', '\\t', '\\r', '\\n') ?: return
+            if (value.isBlank()) return
+            val resolved = runCatching { URI(pageUrl).resolve(value).toString() }.getOrNull() ?: return
+            normalizeInstagramUrl(resolved)?.let(candidates::add)
+        }
+
+        // Parse HTML tags first; unlike positional regexes this handles any attribute order.
+        val tagPattern = Regex("<(?:link|meta)\\\\b[^>]*>", RegexOption.IGNORE_CASE)
+        val attributePattern = Regex("""([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*["']([^"']*)["']""")
+        for (tag in tagPattern.findAll(decoded)) {
+            val attributes = attributePattern.findAll(tag.value).associate {
+                it.groupValues[1].lowercase() to it.groupValues[2]
+            }
+            val rel = attributes["rel"].orEmpty().lowercase()
+            val property = attributes["property"].orEmpty().lowercase()
+            if (rel.split(Regex("\\\\s+")).contains("canonical") || property == "og:url") {
+                addCandidate(attributes["href"] ?: attributes["content"])
+            }
+            if (attributes["http-equiv"].equals("refresh", ignoreCase = true)) {
+                Regex("""(?i)url\\s*=\\s*['"]?([^;'"]+)""")
+                    .find(attributes["content"].orEmpty())?.groupValues?.getOrNull(1)?.let(::addCandidate)
+            }
+        }
+
         val patterns = listOf(
-            Regex("""<link\b(?=[^>]*\brel=["']canonical["'])[^>]*\bhref=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""<link\b(?=[^>]*\bhref=["']([^"']+)["'])[^>]*\brel=["']canonical["']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\b(?=[^>]*\bproperty=["']og:url["'])[^>]*\bcontent=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\b(?=[^>]*\bcontent=["']([^"']+)["'])[^>]*\bproperty=["']og:url["']""", RegexOption.IGNORE_CASE),
-            Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""<meta\b[^>]*http-equiv=["']refresh["'][^>]*content=["'][^;]+;\s*url=([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""(?<![A-Za-z0-9:/.-])/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\?[^\s<>]*)?""", RegexOption.IGNORE_CASE)
+            Regex("""(?:window\\.)?location(?:\\.href)?\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""["'](?:permalink|shortcode_media_url|content_url)["']\\s*:\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""https?://(?:www\\.|m\\.)?instagram\\.com/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s"'<>\\\\]*)?""", RegexOption.IGNORE_CASE),
+            Regex("""(?<![A-Za-z0-9:/.-])/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s"'<>\\\\]*)?""", RegexOption.IGNORE_CASE)
         )
         for (pattern in patterns) {
             for (match in pattern.findAll(decoded)) {
                 val candidate = if (match.groupValues.size > 1 && match.groupValues[1].isNotBlank()) {
                     match.groupValues[1]
                 } else match.value
-                val resolved = runCatching { URI(pageUrl).resolve(candidate.trim()).toString() }.getOrNull()
-                    ?: continue
-                normalizeInstagramUrl(resolved)?.let(candidates::add)
+                addCandidate(candidate)
             }
         }
         return candidates.firstOrNull()
