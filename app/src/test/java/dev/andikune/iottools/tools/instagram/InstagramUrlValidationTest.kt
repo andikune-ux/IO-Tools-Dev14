@@ -3,6 +3,7 @@ import dev.andikune.iottools.tools.instagram.InstagramDownloaderService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,22 @@ class InstagramUrlValidationTest {
                 "https://www.instagram.com/share/H9wDY0gsX"
             )
         )
+    }
+
+    @Test
+    fun extractsMediaFromPublicJsonScriptsWithoutDataSjsAttribute() {
+        val html = """<html><script type="application/json">{"data":{"shortcode_media":{"code":"ABC_123","image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/photo.jpg","width":1080}]}}}}</script></html>"""
+        val result = InstagramDownloaderService.extractPublicMediaObject(html, "123456", "ABC_123")
+        assertNotNull(result)
+        assertEquals("ABC_123", result?.optString("code"))
+    }
+
+    @Test
+    fun extractsMediaFromJsonWrappedInJavascriptAssignment() {
+        val html = """<script>window.__data = {"items":[{"id":"123456","video_versions":[{"url":"https://scontent.cdninstagram.com/video.mp4","width":1080}]}]};</script>"""
+        val result = InstagramDownloaderService.extractPublicMediaObject(html, "123456", "OTHER")
+        assertNotNull(result)
+        assertEquals("123456", result?.optString("id"))
     }
 
     @Test
