@@ -70,6 +70,30 @@ class InstagramUrlValidationTest {
     }
 
     @Test
+    fun resolvesSharePermalinkFromReorderedAttributesAndEscapedJson() {
+        assertEquals(
+            "https://www.instagram.com/reel/Order123/",
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<link href="https://www.instagram.com/reel/Order123/?igsh=abc" rel="canonical">""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+        assertEquals(
+            "https://www.instagram.com/p/Json456/",
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<script type="application/json">{"data":{"permalink":"\/p\/Json456\/"}}</script>""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+        assertNull(
+            InstagramDownloaderService.extractResolvedContentUrl(
+                """<script>{"permalink":"https://evil.example/reel/Bad123/"}</script>""",
+                "https://www.instagram.com/share/H9wDY0gsX"
+            )
+        )
+    }
+
+    @Test
     fun extractsModernGraphQlVideoPayload() {
         val html = """<script type="application/json">{"data":{"shortcode_media":{"shortcode":"DftOQHkzeF6","is_video":true,"video_url":"https://scontent.cdninstagram.com/video.mp4","display_url":"https://scontent.cdninstagram.com/preview.jpg"}}}</script>"""
         val result = InstagramDownloaderService.extractPublicMediaObject(html, "0", "DftOQHkzeF6")
