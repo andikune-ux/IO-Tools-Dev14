@@ -102,6 +102,14 @@ class InstagramUrlValidationTest {
     }
 
     @Test
+    fun findsReelObjectUsingVideoResourcesAndThumbnailUrlFields() {
+        val html = """<script type="application/json">{"data":{"media":{"code":"REEL789","is_video":true,"video_resources":[{"src":"https://scontent.cdninstagram.com/reel.mp4","width":1080}],"thumbnail_url":"https://scontent.cdninstagram.com/thumb.jpg"}}}</script>"""
+        val result = InstagramDownloaderService.extractPublicMediaObject(html, "0", "REEL789")
+        assertNotNull(result)
+        assertEquals("REEL789", result?.optString("code"))
+    }
+
+    @Test
     fun extractsMediaFromPublicJsonScriptsWithoutDataSjsAttribute() {
         val html = """<html><script type="application/json">{"data":{"shortcode_media":{"code":"ABC_123","image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/photo.jpg","width":1080}]}}}}</script></html>"""
         val result = InstagramDownloaderService.extractPublicMediaObject(html, "123456", "ABC_123")
