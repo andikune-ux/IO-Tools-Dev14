@@ -138,8 +138,7 @@ object InstagramDownloaderService {
      * of returning an HTTP Location header.
      */
     internal fun extractResolvedContentUrl(html: String, pageUrl: String): String? {
-        // Share pages frequently vary attribute order and expose the target permalink
-        // inside escaped JSON, redirect metadata, or a client-side payload.
+        // Share pages vary attribute order and may expose the target permalink in escaped JSON.
         val decoded = html
             .replace("\\/", "/")
             .replace("\\u002F", "/")
@@ -153,35 +152,35 @@ object InstagramDownloaderService {
         val candidates = linkedSetOf<String>()
 
         fun addCandidate(raw: String?) {
-            val value = raw?.trim()?.trim('"', '\'', ' ', '\\t', '\\r', '\\n') ?: return
+            val value = raw?.trim()?.trim('"', '\'', ' ', '\t', '\r', '\n') ?: return
             if (value.isBlank()) return
             val resolved = runCatching { URI(pageUrl).resolve(value).toString() }.getOrNull() ?: return
             normalizeInstagramUrl(resolved)?.let(candidates::add)
         }
 
-        // Parse HTML tags first; unlike positional regexes this handles any attribute order.
-        val tagPattern = Regex("<(?:link|meta)\\\\b[^>]*>", RegexOption.IGNORE_CASE)
-        val attributePattern = Regex("""([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*["']([^"']*)["']""")
+        // Read attributes independently so rel/property and href/content may appear in any order.
+        val tagPattern = Regex("<(?:link|meta)\\b[^>]*>", RegexOption.IGNORE_CASE)
+        val attributePattern = Regex("""([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*["']([^"']*)["']""")
         for (tag in tagPattern.findAll(decoded)) {
             val attributes = attributePattern.findAll(tag.value).associate {
                 it.groupValues[1].lowercase() to it.groupValues[2]
             }
             val rel = attributes["rel"].orEmpty().lowercase()
             val property = attributes["property"].orEmpty().lowercase()
-            if (rel.split(Regex("\\\\s+")).contains("canonical") || property == "og:url") {
+            if (rel.split(Regex("\\s+")).contains("canonical") || property == "og:url") {
                 addCandidate(attributes["href"] ?: attributes["content"])
             }
             if (attributes["http-equiv"].equals("refresh", ignoreCase = true)) {
-                Regex("""(?i)url\\s*=\\s*['"]?([^;'"]+)""")
+                Regex("""(?i)url\s*=\s*['"]?([^;'"]+)""")
                     .find(attributes["content"].orEmpty())?.groupValues?.getOrNull(1)?.let(::addCandidate)
             }
         }
 
         val patterns = listOf(
-            Regex("""(?:window\\.)?location(?:\\.href)?\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""["'](?:permalink|shortcode_media_url|content_url)["']\\s*:\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""https?://(?:www\\.|m\\.)?instagram\\.com/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s"'<>\\\\]*)?""", RegexOption.IGNORE_CASE),
-            Regex("""(?<![A-Za-z0-9:/.-])/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s"'<>\\\\]*)?""", RegexOption.IGNORE_CASE)
+            Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""["'](?:permalink|shortcode_media_url|content_url)["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""https?://(?:www\.|m\.)?instagram\.com/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE),
+            Regex("""(?<![A-Za-z0-9:/.-])/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
         )
         for (pattern in patterns) {
             for (match in pattern.findAll(decoded)) {
