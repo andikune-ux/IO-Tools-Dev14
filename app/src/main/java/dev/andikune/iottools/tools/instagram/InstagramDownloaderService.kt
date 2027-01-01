@@ -292,7 +292,7 @@ object InstagramDownloaderService {
                     .ifBlank { value.optString("id") }
                 val id = rawId.substringBefore('_')
                 val hasMedia = value.has("video_versions") ||
-                    value.has("carousel_media") || value.has("image_versions2")
+                    value.has("carousel_media") || value.has("image_versions2") || value.has("video_url") || value.has("display_url") || value.has("edge_sidecar_to_children") || (value.optBoolean("is_video", false) && value.has("thumbnail_src"))
                 if (hasMedia && (shortcode == expectedShortcode || id == expectedId)) return value
 
                 val keys = value.keys()
@@ -310,18 +310,30 @@ object InstagramDownloaderService {
     }
 
     private fun extractMediaItems(product: JSONObject): List<InstagramMediaItem> {
-        val children = product.optJSONArray("carousel_media")
-        val items = if (children != null && children.length() > 0) {
-            (0 until children.length()).mapNotNull { children.optJSONObject(it) }
-        } else listOf(product)
+        // Legacy mobile payloads use carousel_media; GraphQL payloads use
+        // edge_sidecar_to_children.edges[].node.
+        val legacyChildren = product.optJSONArray("carousel_media")
+        val graphQlEdges = product.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+        val items = when {
+            legacyChildren != null && legacyChildren.length() > 0 ->
+                (0 until legacyChildren.length()).mapNotNull { legacyChildren.optJSONObject(it) }
+            graphQlEdges != null && graphQlEdges.length() > 0 ->
+                (0 until graphQlEdges.length()).mapNotNull { graphQlEdges.optJSONObject(it)?.optJSONObject("node") }
+            else -> listOf(product)
+        }
 
         return items.mapIndexedNotNull { index, item ->
             val images = item.optJSONObject("image_versions2")?.optJSONArray("candidates")
             val videos = item.optJSONArray("video_versions")
-            val videoUrl = bestMediaUrl(videos)
-            val imageUrl = bestMediaUrl(images)
+            val legacyVideoUrl = bestMediaUrl(videos)
+            val graphQlVideoUrl = item.optString("video_url").takeIf(::isAllowedMediaUrl)
+            val graphQlImageUrl = item.optString("display_url").takeIf(::isAllowedMediaUrl)
+                ?: item.optString("thumbnail_src").takeIf(::isAllowedMediaUrl)
+            val imageUrl = bestMediaUrl(images) ?: graphQlImageUrl
+            val videoUrl = legacyVideoUrl ?: graphQlVideoUrl
             val isVideo = videoUrl != null
-            val mediaUrl = videoUrl ?: imageUrl ?: return@mapIndexedNotNull null
+            val mediaUrl = if (isVideo) videoUrl else imageUrl ?: videoUrl
+                ?: return@mapIndexedNotNull null
             val preview = imageUrl ?: mediaUrl.takeUnless { isVideo }
             InstagramMediaItem(mediaUrl, isVideo, preview, index, items.size > 1)
         }
