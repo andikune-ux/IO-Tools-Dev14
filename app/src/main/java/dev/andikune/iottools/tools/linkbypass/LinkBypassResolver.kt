@@ -140,12 +140,32 @@ internal fun extractMetaRefresh(html: String, baseUrl: String): String? {
 internal fun detectLinkProvider(url: String): String {
     val host = runCatching { URI(url).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
         .removePrefix("www.")
+    // Provider names are informational. Unless a dedicated handler exists below,
+    // these hosts use the same safe HTTP redirect and static navigation extraction.
     val providers = listOf(
         "bit.ly" to "Bitly", "tinyurl.com" to "TinyURL", "t.co" to "X/Twitter",
         "is.gd" to "is.gd", "cutt.ly" to "Cuttly", "rebrand.ly" to "Rebrandly",
         "shorturl.at" to "ShortURL", "v.gd" to "V.GD", "linkvertise.com" to "Linkvertise",
         "ouo.io" to "Ouo", "ouo.press" to "Ouo", "exe.io" to "Exe.io",
-        "shrinkme.io" to "ShrinkMe", "adf.ly" to "AdFly", "sfl.gl" to "SFL"
+        "shrinkme.io" to "ShrinkMe", "adf.ly" to "AdFly", "sfl.gl" to "SFL",
+        "adshnk.com" to "AdShrink", "adshrink.it" to "AdShrink", "shrink-service.it" to "AdShrink",
+        "adfoc.us" to "AdFoc.us",
+        "boost.ink" to "Boost.ink", "bst.gg" to "Boost.ink", "bst.wtf" to "Boost.ink",
+        "booo.st" to "Boost.ink", "boost.fusedgt.com" to "Boost.ink",
+        "thedragonslayer2.github.io" to "Dragon Slayer",
+        "empebau.eu" to "Empebau",
+        "leasurepartment.xyz" to "Leasurepartment", "letsboost.net" to "LetsBoost",
+        "loot-link.com" to "Loot-link", "loot-links.com" to "Loot-link",
+        "lootlinks.com" to "Loot-link", "lootdest.org" to "Loot-link",
+        "links-loot.com" to "Loot-link", "linksloot.net" to "Loot-link",
+        "lootlink.org" to "Loot-link",
+        "mboost.me" to "MBoost", "rekonise.com" to "Rekonise", "rkns.link" to "Rekonise",
+        "shorte.st" to "Shorte.st", "sh.st" to "Shorte.st",
+        "gestyy.com" to "Shorte.st", "destyy.com" to "Shorte.st",
+        "social-unlock.com" to "Social Unlock", "socialwolvez.com" to "SocialWolvez",
+        "sub1s.com" to "Sub1s", "sub2get.com" to "Sub2Get",
+        "subtolink.com" to "SubToLink", "subfinal.com" to "SubFinal",
+        "sub2unlock.com" to "Sub2Unlock", "unlocknow.net" to "UnlockNow"
     )
     return providers.firstOrNull { (domain, _) -> host == domain || host.endsWith(".$domain") }
         ?.second ?: if (host.isBlank()) "Unknown" else host

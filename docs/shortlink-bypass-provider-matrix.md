@@ -1,6 +1,6 @@
 # Short Link Bypass — Provider Implementation Matrix
 
-Scope is intentionally limited to the providers already recognized by NSiO, plus SFL (`sfl.gl`). Do not add unrelated shortener domains.
+Scope covers the existing resolver providers plus the provider domains explicitly supplied for IO Tools. Provider recognition is a label only: it does not imply a dedicated bypass implementation. Providers without a dedicated, verified handler use safe generic HTTP redirects and static navigation hints only.
 
 ## Existing provider inventory
 
@@ -20,6 +20,18 @@ Scope is intentionally limited to the providers already recognized by NSiO, plus
 | shrinkme.io | Generic redirects + static HTML hints | Browser fallback if the service requires page interaction | KaramelliS classifies it fallback-only; no automatic bypass claim |
 | adf.ly | Generic redirects + static HTML hints | Local ysmm decoder only if valid fixtures and current samples pass | Kotlin ysmm decoder added with deterministic fixture tests; live provider not yet verified |
 | sfl.gl (added) | Generic redirects + static HTML hints | Native first-party API flow: entry form → app.khaddavi.net redirect/article → /api/session → timed /api/verify → /api/go → /ready/go target extraction | Kotlin handler added; only proceeds when CAPTCHA and passcode are absent; live samples still required |
+
+| adshnk.com / adshrink.it / shrink-service.it | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| adfoc.us | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| boost.ink / bst.gg / bst.wtf / booo.st / boost.fusedgt.com | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| thedragonslayer2.github.io | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| empebau.eu / leasurepartment.xyz / letsboost.net | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| loot-link.com / loot-links.com / lootlinks.com / lootdest.org / links-loot.com / linksloot.net / lootlink.org | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| mboost.me | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| rekonise.com / rkns.link | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| shorte.st / sh.st / gestyy.com / destyy.com | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| social-unlock.com / socialwolvez.com | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
+| sub1s.com / sub2get.com / subtolink.com / subfinal.com / sub2unlock.com / unlocknow.net | Generic HTTP redirects + static HTML hints | Safe generic resolver; no provider-specific protocol | Recognition added; live sample required |
 
 ## SFL implementation boundary
 
@@ -65,6 +77,8 @@ A provider is not marked supported until both deterministic unit tests and a liv
 - [x] Implement three-stage first-party Linkvertise GraphQL flow with cookie continuity and strict destination validation.
 - [x] Add fixture-backed Ouo static meta/JavaScript extraction tests.
 - [ ] Verify Exe.io and ShrinkMe behavior with current sample links.
+- [x] Add exact-host provider recognition for the additional domains supplied by the user; these remain generic-resolver providers until dedicated behavior is independently verified.
+- [ ] Validate one current sample for each newly recognized provider; do not mark a provider fully supported based on its label alone.
 - [x] Implement native SFL first-party API flow with exact-host validation and CAPTCHA/passcode stop conditions.
 - [ ] Run full Gradle unit tests and Android build for the native SFL handler.
 - [ ] Run live provider tests using current sample URLs, including the two user-provided SFL links.

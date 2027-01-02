@@ -67,7 +67,18 @@ class LinkBypassResolverTest {
         assertEquals("Linkvertise", detectLinkProvider("https://publisher.linkvertise.com/abc"))
         assertEquals("SFL", detectLinkProvider("https://sfl.gl/ready/go/abc"))
         assertEquals("SFL", detectLinkProvider("https://www.sfl.gl/ready/go/abc"))
+        assertEquals("AdShrink", detectLinkProvider("https://go.adshnk.com/a"))
+        assertEquals("AdShrink", detectLinkProvider("https://adshrink.it/a"))
+        assertEquals("AdFoc.us", detectLinkProvider("https://adfoc.us/serve/sitelinks"))
+        assertEquals("Boost.ink", detectLinkProvider("https://bst.gg/abc"))
+        assertEquals("Boost.ink", detectLinkProvider("https://sub.boost.fusedgt.com/abc"))
+        assertEquals("Loot-link", detectLinkProvider("https://loot-links.com/s/abc"))
+        assertEquals("Rekonise", detectLinkProvider("https://rkns.link/abc"))
+        assertEquals("Shorte.st", detectLinkProvider("https://sh.st/abc"))
+        assertEquals("Social Unlock", detectLinkProvider("https://social-unlock.com/abc"))
+        assertEquals("Sub2Unlock", detectLinkProvider("https://sub2unlock.com/abc"))
         assertEquals("sfl.gl.evil.example", detectLinkProvider("https://sfl.gl.evil.example/abc"))
+        assertEquals("adshnk.com.evil.example", detectLinkProvider("https://adshnk.com.evil.example/a"))
         assertEquals("custom.example", detectLinkProvider("https://custom.example/path"))
     }
 
